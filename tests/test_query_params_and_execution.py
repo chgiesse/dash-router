@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from dash_router import DashRouter, LazyContainer, RootContainer, RouteTester
 from dash_router.components import LAZY_TYPE
-from dash_router.core.execution import render_lazy, render_patches
+from dash_router.server.core.execution import render_lazy, render_patches
 
 
 def _all_lazy(tree: Any) -> list[LazyContainer]:

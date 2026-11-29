@@ -44,7 +44,7 @@ app.layout = html.Div([RootContainer()])
 ## Testing Route Transitions
 
 ```python
-from dash_router.testing import RouteTester
+from dash_router import RouteTester
 
 tester = RouteTester.from_spec({
     "tickets": {

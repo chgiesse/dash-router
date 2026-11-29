@@ -1,6 +1,6 @@
 # Testing routes
 
-`dash_router.testing` checks what a navigation renders without a server or a browser. A test states an old URL, a new URL and the nodes that should render. Tests run in milliseconds.
+`RouteTester` (from `dash_router` / `dash_router.server.testing`) checks what a navigation renders without a server or a browser. A test states an old URL, a new URL and the nodes that should render. Tests run in milliseconds.
 
 ## Test your real app
 

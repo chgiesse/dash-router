@@ -1,13 +1,18 @@
 from importlib.metadata import version as _version
 
 from .components import ChildContainer, LazyContainer, Morph, RootContainer, SlotContainer, Transition
-from .core.matcher import MatchedNode, MatchedTree, PatchOp, PatchTarget, TransitionPlan
-from .core.tree import RouteConfig, RouteNode, RouteTree
-from .errors import RouteConfigConflictError, RouteLayoutMissingError, RouteModuleImportError, RouteTreeValidationError
 from .morph import MorphGroup, morph
-from .navigation import RouteId, Url, get_current_url, navigate, url_for
-from .router import DashRouter
-from .testing import RouteTester, TransitionResult, assert_transition
+from .server.core.matcher import MatchedNode, MatchedTree, PatchOp, PatchTarget, TransitionPlan
+from .server.core.tree import RouteConfig, RouteNode, RouteTree
+from .server.errors import (
+    RouteConfigConflictError,
+    RouteLayoutMissingError,
+    RouteModuleImportError,
+    RouteTreeValidationError,
+)
+from .server.navigation import RouteId, Url, get_current_url, navigate, url_for
+from .server.router import DashRouter
+from .server.testing import RouteTester, TransitionResult, assert_transition
 from .url_state import UrlCommit, UrlParam, UrlSegment
 
 __version__ = _version("dash-router")

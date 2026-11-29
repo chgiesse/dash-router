@@ -8,7 +8,7 @@ from urllib.parse import parse_qsl, urlsplit
 from dash.development.base_component import Component
 from pydantic import BaseModel, TypeAdapter
 
-from ..components import ChildContainer, SlotContainer
+from ...components import ChildContainer, SlotContainer
 from ..types import Endpoint, ErrorLayout, Layout
 
 _RESERVED_INJECTED_PARAMS: frozenset[str] = frozenset({"children", "data"})

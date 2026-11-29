@@ -4,7 +4,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 from urllib.parse import unquote
 
-from ..components import ChildContainer, ContainerId, RootContainer, SlotContainer, container_key
+from ...components import ChildContainer, ContainerId, RootContainer, SlotContainer, container_key
 from ..types import REST_TOKENS, NodeKind, PathVariables, QueryParams, RenderMode
 from .params import parse_url
 from .tree import RouteNode, RouteTree

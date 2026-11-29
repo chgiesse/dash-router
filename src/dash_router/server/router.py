@@ -8,8 +8,8 @@ from typing import Any
 from dash import ALL, MATCH, Dash, Input, Output, State, callback_context, no_update
 from dash.exceptions import PreventUpdate
 
+from ..components import CONTAINER_TYPE, LAZY_TYPE, RootContainer, container_key
 from ._url_for import register_route_queries
-from .components import CONTAINER_TYPE, LAZY_TYPE, RootContainer, container_key
 from .core.execution import render_lazy, render_patches
 from .core.matcher import MatchedTree, TransitionPlan, match_url, plan_transition, resolve_targets
 from .core.params import parse_url, start_callable

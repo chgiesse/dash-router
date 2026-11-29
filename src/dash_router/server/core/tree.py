@@ -5,7 +5,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-from ..components import ChildContainer
+from ...components import ChildContainer
 from ..errors import RouteTreeValidationError
 from ..types import REST_TOKENS, ComponentTree, Endpoint, ErrorLayout, Layout, NodeKind
 from .params import FunctionSignatureInfo, as_list

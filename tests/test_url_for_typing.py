@@ -13,7 +13,7 @@ from dash import Dash, State
 from pydantic import BaseModel, Field
 
 from dash_router import DashRouter, url_for
-from dash_router._url_for import _ROUTE_QUERY_KEYS
+from dash_router.server._url_for import _ROUTE_QUERY_KEYS
 
 
 def _write(path: Path, code: str) -> None:
@@ -175,7 +175,7 @@ def test_auto_stub_generation_reload_and_idempotency(tmp_path: Path):
         router = DashRouter(app, pages_folder=pages)
 
         stub_dir = tmp_path / "typings" / "dash_router-stubs"
-        stub_file = stub_dir / "_url_for.pyi"
+        stub_file = stub_dir / "server" / "_url_for.pyi"
         assert (stub_dir / "py.typed").read_text(encoding="utf-8") == "partial\n"
         assert (stub_dir / ".gitignore").read_text(encoding="utf-8") == "*\n"
         assert stub_file.is_file()
@@ -264,7 +264,7 @@ def test_unimportable_slot_model_falls_back_to_structural_protocol(tmp_path: Pat
     )
 
     DashRouter(pages_folder=pages)
-    stub = (tmp_path / "typings" / "dash_router-stubs" / "_url_for.pyi").read_text(encoding="utf-8")
+    stub = (tmp_path / "typings" / "dash_router-stubs" / "server" / "_url_for.pyi").read_text(encoding="utf-8")
     # `(listing)` is not a valid Python package name, so we must not emit `from pages.orders.listing.models ...`.
     assert "listing.models" not in stub
     assert "class _QueryModel_SlotFilters(Protocol):" in stub
@@ -467,7 +467,7 @@ def test_url_for_and_match_roundtrip_special_path_chars():
 
 def test_is_root_skips_ancestor_query_params_in_url_for_stubs(tmp_path: Path):
     from dash_router import RouteTree
-    from dash_router.navigation import generate_navigation_typing
+    from dash_router.server.navigation import generate_navigation_typing
 
     tree = RouteTree.from_spec(
         {
@@ -489,7 +489,7 @@ def test_is_root_skips_ancestor_query_params_in_url_for_stubs(tmp_path: Path):
 
     out_dir = tmp_path / "typings"
     stub_pkg = generate_navigation_typing(tree, output_dir=out_dir)
-    stub = (stub_pkg / "_url_for.pyi").read_text(encoding="utf-8")
+    stub = (stub_pkg / "server" / "_url_for.pyi").read_text(encoding="utf-8")
 
     # Overview still receives ancestor/slot query params
     runner_block = stub.split('route_id: Literal["risk-management/report-runner"]')[1].split("def url_for")[0]

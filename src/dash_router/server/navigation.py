@@ -20,10 +20,10 @@ from urllib.parse import quote, urlsplit
 from dash import callback_context, set_props
 from pydantic import BaseModel, Field
 
+from ..components import RootContainer
 from ._url_for import RouteId as RouteId
 from ._url_for import encode_query
 from ._url_for import url_for as url_for
-from .components import RootContainer
 from .core.matcher import match_url
 from .core.params import FunctionSignatureInfo, parse_query
 from .core.tree import RouteNode, RouteTree
@@ -145,15 +145,19 @@ def generate_navigation_typing(
     """Write PEP 561 partial stubs (`typings/dash_router-stubs/`) typing `RouteId` and `url_for`."""
     typings_root = (output_dir or (Path.cwd() / "typings")).resolve()
     stub_pkg = typings_root / "dash_router-stubs"
-    stub_pkg.mkdir(parents=True, exist_ok=True)
+    server_stub_dir = stub_pkg / "server"
+    server_stub_dir.mkdir(parents=True, exist_ok=True)
 
     root_for_imports = (project_root or typings_root.parent).resolve()
     stub_content = _render_url_for_stub(source, root_for_imports, excluded_inputs=excluded_inputs)
 
     _write_if_changed(stub_pkg / ".gitignore", "*\n")
     _write_if_changed(stub_pkg / "py.typed", "partial\n")
-    _write_if_changed(stub_pkg / "_url_for.pyi", stub_content)
-    for extra_pyi in stub_pkg.glob("*.pyi"):
+    _write_if_changed(server_stub_dir / "_url_for.pyi", stub_content)
+    for stale_pyi in stub_pkg.glob("*.pyi"):
+        with suppress(OSError):
+            stale_pyi.unlink()
+    for extra_pyi in server_stub_dir.glob("*.pyi"):
         if extra_pyi.name != "_url_for.pyi":
             with suppress(OSError):
                 extra_pyi.unlink()

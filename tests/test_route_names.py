@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 
 from dash_router import RouteTree
-from dash_router.errors import RouteConfigConflictError, RouteLayoutMissingError
+from dash_router.server.errors import RouteConfigConflictError, RouteLayoutMissingError
 
 ROLE_ATTRS = {"page": "layout", "loading": "loading_layout", "error": "error_layout", "default": "default_layout"}
 

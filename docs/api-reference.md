@@ -141,7 +141,7 @@ Dash components for navigation, URL state, transitions, and shared-element morph
 
 ## Errors
 
-All of them are raised when the router builds the tree, so a broken route fails at startup instead of at the first visit. They live in `dash_router.errors` and are also exported from `dash_router`.
+All of them are raised when the router builds the tree, so a broken route fails at startup instead of at the first visit. They live in `dash_router.server.errors` and are also exported from `dash_router`.
 
 | Exception | Raised when |
 | --- | --- |

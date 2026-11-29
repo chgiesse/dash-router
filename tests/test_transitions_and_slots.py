@@ -2,7 +2,7 @@ import pytest
 
 from dash_router import ChildContainer, RootContainer, RouteTester, SlotContainer, assert_transition
 from dash_router.components import ContainerId, container_key
-from dash_router.types import RenderMode
+from dash_router.server.types import RenderMode
 
 
 def test_tickets_nested_slots_and_incremental_transitions():
@@ -430,7 +430,7 @@ def _keys(*containers: ContainerId) -> set[str]:
 
 def test_resolve_targets_lifts_missing_child_container_to_its_owner():
     from dash_router import DashRouter
-    from dash_router.core.matcher import resolve_targets
+    from dash_router.server.core.matcher import resolve_targets
 
     router = DashRouter.from_spec({"orders": {"(list)": {}, "[order_id]": {}}})
     plan = router.plan("/orders/1", "/orders/2")
@@ -449,7 +449,7 @@ def test_resolve_targets_lifts_missing_child_container_to_its_owner():
 
 def test_resolve_targets_lifts_a_missing_chain_all_the_way_to_root():
     from dash_router import DashRouter
-    from dash_router.core.matcher import resolve_targets
+    from dash_router.server.core.matcher import resolve_targets
 
     router = DashRouter.from_spec({"shop": {"orders": {"[order_id]": {"items": {}}}}})
     plan = router.plan("/shop/orders/1/items", "/shop/orders/2/items")
@@ -464,7 +464,7 @@ def test_resolve_targets_lifts_a_missing_chain_all_the_way_to_root():
 
 def test_resolve_targets_drops_patches_covered_by_a_lifted_subtree():
     from dash_router import DashRouter
-    from dash_router.core.matcher import resolve_targets
+    from dash_router.server.core.matcher import resolve_targets
 
     router = DashRouter.from_spec(
         {
@@ -524,7 +524,7 @@ def test_is_root_child_breaks_out_of_ancestor_shells_and_keeps_subroutes():
     import pytest
 
     from dash_router import RouteTree
-    from dash_router.errors import RouteTreeValidationError
+    from dash_router.server.errors import RouteTreeValidationError
 
     tester = RouteTester.from_spec(
         {

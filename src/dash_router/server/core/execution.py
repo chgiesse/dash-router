@@ -17,8 +17,8 @@ from typing import Any
 from dash import html, no_update
 from dash.development.base_component import Component
 
+from ...components import ChildContainer, ContainerId, LazyContainer, SlotContainer
 from .._url_for import build_route_path
-from ..components import ChildContainer, ContainerId, LazyContainer, SlotContainer
 from ..types import ComponentTree, ErrorLayout
 from .matcher import MatchedNode, PatchOp, TransitionPlan, match_url
 from .params import FunctionSignatureInfo, invoke, start_callable

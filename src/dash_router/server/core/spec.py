@@ -20,7 +20,7 @@ from typing import Any, cast
 
 from dash import html
 
-from ..components import ChildContainer
+from ...components import ChildContainer
 from ..types import ComponentTree, Layout
 from .tree import RouteConfig, RouteNode, RouteTree, classify_segment, node_id_for, passthrough_layout
 
