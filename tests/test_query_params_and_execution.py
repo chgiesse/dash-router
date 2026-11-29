@@ -413,6 +413,12 @@ def test_streaming_navigation_updates_children_and_discovers_regular_and_no_outp
     window.dash_html_components = {{
       Div: ({{ children, id }}) => React.createElement("div", {{ id: typeof id === "string" ? id : JSON.stringify(id) }}, children),
     }};
+    const containerDiv = ({{ children, id }}) => React.createElement("div", {{ id: typeof id === "string" ? id : JSON.stringify(id) }}, children);
+    window.dash_router = {{
+      ChildContainer: containerDiv,
+      SlotContainer: containerDiv,
+      LazyContainer: containerDiv,
+    }};
     window.dash_core_components = {{ Location: () => null, Store: () => null }};
 
     global.fetch = async (_url, init) => {{
@@ -453,7 +459,7 @@ def test_streaming_navigation_updates_children_and_discovers_regular_and_no_outp
         props_check: false,
         suppress_callback_exceptions: true,
         update_title: null,
-        children_props: {{ dash_html_components: {{}}, dash_core_components: {{}} }},
+        children_props: {{ dash_html_components: {{}}, dash_core_components: {{}}, dash_router: {{}} }},
         fetch: {{ headers: {{}} }},
       }};
       store.dispatch(setConfig(cfg));
@@ -475,8 +481,8 @@ def test_streaming_navigation_updates_children_and_discovers_regular_and_no_outp
       // Simulate React's first render of LazyContainer when the lazy response already updated Redux (`h > 0`)
       // while the parent still passes the stale skeleton as `_passedComponent`.
       const stalePassed = {{
-        type: "Div",
-        namespace: "dash_html_components",
+        type: "LazyContainer",
+        namespace: "dash_router",
         props: {{ id: lazyId, children: "STALE_SKELETON" }},
       }};
       const markup = renderToStaticMarkup(
@@ -937,7 +943,11 @@ def test_history_guard_resumes_push_after_failed_or_settled_navigation():
     const Module = require("module");
     const origLoad = Module._load;
     Module._load = function(request, parent, isMain) {{
-      if (request === "react") return {{}};
+      if (request === "react") return {{
+        Component: class {{}},
+        memo: (c) => c,
+        createContext: (v) => ({{ Provider: () => null, _defaultValue: v }}),
+      }};
       return origLoad.call(this, request, parent, isMain);
     }};
     require({json.dumps(str(bundle_path))});
@@ -959,3 +969,94 @@ def test_history_guard_resumes_push_after_failed_or_settled_navigation():
     proc = subprocess.run(["node", "-e", script], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
     assert json.loads(proc.stdout) == [["push", "/b"], ["replace", "/c"], ["push", "/c"]]
+
+
+def test_keep_mounted_propagates_from_route_config_to_slot_and_child_containers():
+    from dash_router import ChildContainer, SlotContainer
+
+    tester = RouteTester.from_spec(
+        {
+            "reports": {
+                "keep_mounted": True,
+                "(table)": {"keep_mounted": True, "loading": True},
+                "(summary)": {"loading": True},
+                "[report_id]": {},
+            }
+        }
+    )
+
+    assert tester.tree.nodes["reports"].keep_mounted is True
+    assert tester.tree.nodes["reports/(table)"].keep_mounted is True
+    assert tester.tree.nodes["reports/(summary)"].keep_mounted is False
+
+    res = tester.transition(None, "/reports/42")
+    updates = asyncio.run(res.render())
+    root_div = updates[0].children
+
+    found_slots: dict[str, SlotContainer] = {}
+    found_child: ChildContainer | None = None
+
+    def walk(node: Any) -> None:
+        nonlocal found_child
+        if isinstance(node, SlotContainer):
+            slot_id = getattr(node, "id")
+            found_slots[slot_id["index"]] = node
+        elif isinstance(node, ChildContainer):
+            found_child = node
+        children = getattr(node, "children", None)
+        if isinstance(children, list | tuple):
+            for item in children:
+                walk(item)
+        elif children is not None:
+            walk(children)
+
+    walk(root_div)
+
+    assert found_child is not None
+    assert getattr(found_child, "keepMounted") is True
+    assert getattr(found_slots["reports-slot-table"], "keepMounted") is True
+    assert getattr(found_slots["reports-slot-summary"], "keepMounted") is False
+
+    root_default = RootContainer()
+    assert getattr(root_default.children[1], "keepMounted") is False
+    root_kept = RootContainer(keep_mounted=True)
+    assert getattr(root_kept.children[1], "keepMounted") is True
+
+
+def test_leading_none_generator_frame_flushes_set_props_without_killing_skeleton():
+    from dash import set_props
+    from dash._callback_context import context_value
+    from dash._utils import AttributeDict
+
+    async def gen_with_leading_yield(**kwargs: Any):
+        set_props("toast", {"children": "preparing"})
+        yield
+        yield html.Div("final-content")
+
+    async def gen_only_none(**kwargs: Any):
+        set_props("toast", {"children": "done"})
+        yield
+
+    router = DashRouter.from_spec(
+        {
+            "lead": {"loading": html.Div("skel"), "layout": gen_with_leading_yield},
+            "empty": {"loading": html.Div("skel-empty"), "layout": gen_only_none},
+        }
+    )
+
+    async def _run() -> tuple[list[Any], list[Any], dict[str, Any]]:
+        ctx = AttributeDict({"updated_props": {}})
+        tok = context_value.set(ctx)
+        try:
+            lead_frames = await _collect(render_lazy(router.tree, "lead", "/lead"))
+            empty_frames = await _collect(render_lazy(router.tree, "empty", "/empty"))
+            side = dict(ctx.updated_props)
+        finally:
+            context_value.reset(tok)
+        return lead_frames, empty_frames, side
+
+    lead_frames, empty_frames, side = asyncio.run(_run())
+    assert lead_frames[0] is no_update
+    assert "final-content" in str(to_json(lead_frames[1]))
+    assert empty_frames == [no_update, None]
+    assert side["toast"]["children"] == "done"

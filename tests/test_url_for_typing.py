@@ -367,13 +367,13 @@ def test_basedpyright_validates_generated_stubs(tmp_path: Path):
         tmp_path / "check_valid.py",
         """
         from pydantic import BaseModel
-        from dash_router import DashRouter, Link, RouteConfig, RouteId, url_for
+        from dash_router import DashRouter, Morph, RouteConfig, RouteId, Transition, url_for
         from models import OrderFilters, OrderStatus
 
         class OrderRef(BaseModel):
             order_id: int
 
-        _keep = (DashRouter, Link, RouteConfig)
+        _keep = (DashRouter, Morph, RouteConfig, Transition)
         rid: RouteId = "orders/[order_id]"
         filters = OrderFilters(status=OrderStatus.OPEN, page=2)
 
@@ -463,3 +463,55 @@ def test_url_for_and_match_roundtrip_special_path_chars():
     # while Url(pathname=...) still escapes raw query/fragment delimiters or spaces.
     assert Url.parse(built).set_param("tab", "1").to_href() == "/tickets/a%2Fb%3Fc%3D1%23x?tab=1"
     assert Url(pathname="/tickets/a b?c=1#x").to_href() == "/tickets/a%20b%3Fc=1%23x"
+
+
+def test_is_root_skips_ancestor_query_params_in_url_for_stubs(tmp_path: Path):
+    from dash_router import RouteTree
+    from dash_router.navigation import generate_navigation_typing
+
+    tree = RouteTree.from_spec(
+        {
+            "/": {"accepts_children": True, "inputs": ["root_flag"]},
+            "risk-management": {
+                "inputs": ["tab"],
+                "report-runner": {
+                    "(table)": {"inputs": ["page", "page_size"]},
+                    "[party_id]": {
+                        "is_root": True,
+                        "inputs": ["scenario"],
+                        "(stepper)": {"inputs": ["step_mode"]},
+                        "fetch-data": {"inputs": ["filter_text"]},
+                    },
+                },
+            },
+        }
+    )
+
+    out_dir = tmp_path / "typings"
+    stub_pkg = generate_navigation_typing(tree, output_dir=out_dir)
+    stub = (stub_pkg / "_url_for.pyi").read_text(encoding="utf-8")
+
+    # Overview still receives ancestor/slot query params
+    runner_block = stub.split('route_id: Literal["risk-management/report-runner"]')[1].split("def url_for")[0]
+    assert "page:" in runner_block
+    assert "tab:" in runner_block
+    assert "root_flag:" in runner_block
+
+    # `is_root=True` route and its children receive their own and the root shell's params, NEVER skipped ancestor params
+    party_block = stub.split('route_id: Literal["risk-management/report-runner/[party_id]"]')[1].split("def url_for")[0]
+    assert "party_id:" in party_block
+    assert "scenario:" in party_block
+    assert "step_mode:" in party_block
+    assert "root_flag:" in party_block
+    for leaked in ("tab", "page", "page_size"):
+        assert f"{leaked}:" not in party_block
+
+    fetch_block = stub.split('route_id: Literal["risk-management/report-runner/[party_id]/fetch-data"]')[1].split(
+        "def url_for"
+    )[0]
+    assert "party_id:" in fetch_block
+    assert "scenario:" in fetch_block
+    assert "filter_text:" in fetch_block
+    assert "root_flag:" in fetch_block
+    for leaked in ("tab", "page", "page_size"):
+        assert f"{leaked}:" not in fetch_block

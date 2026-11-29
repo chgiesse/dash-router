@@ -3,10 +3,10 @@ from collections.abc import Sequence
 from contextlib import suppress
 
 import dash_mantine_components as dmc
-from dash import Patch, set_props
+from dash import Patch, dcc, set_props
 from dash.exceptions import MissingCallbackContextException
 
-from dash_router import Link, url_for
+from dash_router import url_for
 from data import CUSTOMERS, Order, filter_orders, simulate_latency
 from ui import SkeletonColumn, feature_tags, money, rendered_badge, table_head, table_skeleton_rows
 
@@ -57,9 +57,12 @@ class OrdersTable(dmc.Table):
         return [
             dmc.TableTr(
                 [
-                    # `Link` marks itself active on the order's URL (and its tabs); CSS highlights the row.
                     dmc.TableTd(
-                        Link(f"#{o.id}", url_for("orders/[order_id]", active_filters, order_id=o.id), className="order-link")
+                        dcc.Link(
+                            f"#{o.id}",
+                            href=url_for("orders/[order_id]", active_filters, order_id=o.id),
+                            className="order-link",
+                        )
                     ),
                     dmc.TableTd(CUSTOMERS[o.customer_id].name),
                     dmc.TableTd(dmc.Badge(o.status.value, color=STATUS_COLOR[o.status.value], variant="light", size="sm")),

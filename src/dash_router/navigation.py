@@ -180,7 +180,15 @@ def _write_if_changed(path: Path, content: str) -> None:
 
 
 class _RouteInputs:
-    __slots__ = ("path_params", "rest_type", "has_rest", "query_types", "query_models", "invalid_path", "has_invalid_query")
+    __slots__ = (
+        "path_params",
+        "rest_type",
+        "has_rest",
+        "query_types",
+        "query_models",
+        "invalid_path",
+        "has_invalid_query",
+    )
 
     def __init__(self) -> None:
         self.path_params: list[tuple[str, Any]] = []
@@ -192,7 +200,9 @@ class _RouteInputs:
         self.has_invalid_query: bool = False
 
 
-def _active_route_nodes(tree: RouteTree, node_id: str) -> tuple[list[RouteNode], list[tuple[RouteNode, RenderMode, bool]]]:
+def _active_route_nodes(
+    tree: RouteTree, node_id: str
+) -> tuple[list[RouteNode], list[tuple[RouteNode, RenderMode, bool]]]:
     node = tree.nodes[node_id]
     ancestors: list[RouteNode] = []
     cur: RouteNode | None = node
@@ -229,7 +239,10 @@ def _active_route_nodes(tree: RouteTree, node_id: str) -> tuple[list[RouteNode],
                 continue
             seen_ids.add(matched.node_id)
             active.append((tree.nodes[matched.node_id], matched.mode, matched.omitted))
-    for anc in reversed(ancestors):
+    # Ancestors skipped by an `is_root=True` route are never rendered with it (the root shell is
+    # already part of the matched tree).
+    root_idx = max((i for i, anc in enumerate(ancestors) if anc.is_root), default=0)
+    for anc in reversed(ancestors[root_idx:]):
         if anc.node_id not in seen_ids:
             seen_ids.add(anc.node_id)
             active.append((anc, "page", False))
@@ -274,7 +287,12 @@ def _collect_route_inputs(
     seen_path: set[str] = set()
     for raw in (seg[1:-1] for seg in node_id.split("/") if seg.startswith("[") and seg.endswith("]")):
         name = "rest" if raw in REST_TOKENS else raw.replace("-", "_")
-        if not name.isidentifier() or keyword.iskeyword(name) or name in ("route_id", "params_or_model") or name in seen_path:
+        if (
+            not name.isidentifier()
+            or keyword.iskeyword(name)
+            or name in ("route_id", "params_or_model")
+            or name in seen_path
+        ):
             info.invalid_path = True
             break
         seen_path.add(name)
@@ -326,7 +344,12 @@ def _collect_basic_route_inputs(route_id: str) -> _RouteInputs:
     seen: set[str] = set()
     for raw in (seg[1:-1] for seg in route_id.split("/") if seg.startswith("[") and seg.endswith("]")):
         name = "rest" if raw in REST_TOKENS else raw.replace("-", "_")
-        if not name.isidentifier() or keyword.iskeyword(name) or name in ("route_id", "params_or_model") or name in seen:
+        if (
+            not name.isidentifier()
+            or keyword.iskeyword(name)
+            or name in ("route_id", "params_or_model")
+            or name in seen
+        ):
             info.invalid_path = True
             break
         seen.add(name)
@@ -497,7 +520,11 @@ class _StubTypeRenderer:
                     enum_cls = type(arg)
                     mod_name = self._importable_module(enum_cls)
                     if mod_name is not None:
-                        cls_ref = enum_cls.__name__ if mod_name == "builtins" else self._import_symbol(mod_name, enum_cls.__name__)
+                        cls_ref = (
+                            enum_cls.__name__
+                            if mod_name == "builtins"
+                            else self._import_symbol(mod_name, enum_cls.__name__)
+                        )
                         lit_parts.append(f"{cls_ref}.{arg.name}")
                     else:
                         lit_parts.append(repr(arg.value))
@@ -708,8 +735,7 @@ def _render_url_for_stub(
         lines.append(f"from typing import {', '.join(sorted(renderer.typing_imports))}")
     for mod_name in sorted(renderer.imports):
         specs = [
-            f"{sym} as {alias}" if sym != alias else sym
-            for sym, alias in sorted(renderer.imports[mod_name].items())
+            f"{sym} as {alias}" if sym != alias else sym for sym, alias in sorted(renderer.imports[mod_name].items())
         ]
         lines.append(f"from {mod_name} import {', '.join(specs)}")
     lines.append("")

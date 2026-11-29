@@ -4,7 +4,6 @@ from typing import Any, Literal, cast
 
 from dash.development.base_component import Component
 
-from ._components.Link import Link as _GeneratedLink
 from ._components.UrlCommit import UrlCommit as _GeneratedUrlCommit
 from ._components.UrlParam import UrlParam as _GeneratedUrlParam
 from ._components.UrlSegment import UrlSegment as _GeneratedUrlSegment
@@ -140,23 +139,3 @@ class UrlSegment(_GeneratedUrlSegment):
             keepQuery=keep_query,
             **kwargs,
         )
-
-
-class Link(_GeneratedLink):
-    """In-page navigation link: a click updates the URL without a reload (external and modified clicks are left to
-    the browser). ``match="prefix"`` marks the link active on its path and sub-paths, ``"exact"`` only on its path.
-    The active link gets ``aria-current="page"`` and ``data-active="true"``.
-    """
-
-    _children_props = _GeneratedLink._children_props
-
-    def __init__(
-        self,
-        children: Component | str,
-        href: str,
-        *,
-        replace: bool = False,
-        match: Literal["exact", "prefix"] = "prefix",
-        **kwargs: Any,
-    ):
-        super().__init__(children=children, href=href, replace=replace, match=match, **kwargs)

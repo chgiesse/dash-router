@@ -16,6 +16,9 @@ class RouteConfig(BaseModel):
 
     default_child: str | None = None
     is_static: bool = False
+    is_root: bool = False
+    # Hold previous rendered DOM on screen while a lazy child/slot (`loading.py`) reloads instead of flashing its skeleton.
+    keep_mounted: bool = False
     title: str | Callable[..., str] | None = None
     description: str | None = None
     name: str | None = None
@@ -132,6 +135,14 @@ class RouteNode:
     @property
     def is_static(self) -> bool:
         return self.config.is_static
+
+    @property
+    def is_root(self) -> bool:
+        return self.config.is_root
+
+    @property
+    def keep_mounted(self) -> bool:
+        return self.config.keep_mounted
 
     @property
     def default_child(self) -> str | None:
@@ -267,6 +278,26 @@ class RouteTree:
         self._route_branches.clear()
         for node in self.nodes.values():
             _validate(node)
+            if node.is_root:
+                self._validate_is_root(node)
+
+    def _validate_is_root(self, node: RouteNode) -> None:
+        if node.is_static:
+            raise RouteTreeValidationError(
+                f"Route node '{node.node_id}' cannot set both is_root=True and is_static=True."
+            )
+        cur: RouteNode | None = node
+        while cur is not None:
+            if cur.kind == "slot":
+                raise RouteTreeValidationError(
+                    f"Route node '{node.node_id}' cannot set is_root=True on or inside a slot."
+                )
+            cur = self.nodes.get(cur.parent_id) if cur.parent_id is not None else None
+        parent = self.nodes.get(node.parent_id) if node.parent_id is not None else None
+        if parent is not None and parent.default_child_id == node.node_id:
+            raise RouteTreeValidationError(
+                f"Route node '{parent.node_id}' cannot use is_root=True route '{node.node_id}' as default_child."
+            )
 
     def _promote_root_shell(self, root: RouteNode) -> None:
         vroot = self.root_virtual

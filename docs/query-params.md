@@ -93,11 +93,12 @@ In the showcase, the order list (`(listing)`) subscribes to the filters and the 
 A query change is a normal navigation. Build links or callback URLs with `url_for` (passing query arguments or a Pydantic query model directly), or edit the current URL with `get_current_url()`:
 
 ```python
-from dash_router import Link, get_current_url, navigate, url_for
+from dash import dcc
+from dash_router import get_current_url, navigate, url_for
 
 # Link to a route with typed query parameters (or a Pydantic query model)
-Link("Delayed orders", url_for("orders", status=OrderStatus.DELAYED, page=1))
-Link("Order #1003", url_for("orders/[order_id]", filters, order_id=1003))
+dcc.Link("Delayed orders", href=url_for("orders", status=OrderStatus.DELAYED, page=1))
+dcc.Link("Order #1003", href=url_for("orders/[order_id]", filters, order_id=1003))
 
 
 # Edit the current page's query string from a callback

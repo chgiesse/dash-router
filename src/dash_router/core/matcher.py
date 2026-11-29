@@ -1,6 +1,6 @@
 from collections.abc import Iterator, Mapping
 from collections.abc import Set as AbstractSet
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 from urllib.parse import unquote
 
@@ -224,7 +224,11 @@ class _Matcher:
         rem: tuple[str, ...],
         path_vars: PathVariables,
         prefix: tuple[str, ...] = (),
-    ) -> tuple[MatchedNode, bool]:
+    ) -> tuple[MatchedNode | None, bool]:
+        if not rem and route.is_root:
+            # An `is_root=True` route only takes over when the URL actually reaches it; a bare
+            # page-less prefix folder (e.g. `/report` for `report/[id]`) is not a route.
+            return None, not prefix
         if route.kind == "catch_all":
             return self.match_branch(route, rem, path_vars, "/".join((*prefix, *rem)) or None)
         if not rem:
@@ -298,6 +302,20 @@ def _match_static_path(node: RouteNode, segments: tuple[str, ...]) -> PathVariab
     return path_vars if len(segments) == len(pattern) else None
 
 
+def _hoist_is_root(tree: RouteTree, root: MatchedNode) -> MatchedNode:
+    """The deepest `is_root=True` route on the matched chain skips its ancestors and becomes the
+    direct child of the root shell (or the root itself when there is no shell)."""
+    hoisted: MatchedNode | None = None
+    cur: MatchedNode | None = root
+    while cur is not None:
+        if tree.nodes[cur.node_id].is_root:
+            hoisted = cur
+        cur = cur.child
+    if hoisted is None or hoisted is root:
+        return root
+    return replace(root, child=hoisted) if root.node_id == tree.root_shell_id else hoisted
+
+
 def match_url(
     tree: RouteTree,
     url: str,
@@ -320,7 +338,7 @@ def match_url(
         root, valid = matcher.match_children(tree.root_virtual, segments, {})
     else:
         return None
-    return MatchedTree(pathname, query, root) if valid and root is not None else None
+    return MatchedTree(pathname, query, _hoist_is_root(tree, root)) if valid and root is not None else None
 
 
 # ─── DIFFING ─────────────────────────────────────────────────────────────────

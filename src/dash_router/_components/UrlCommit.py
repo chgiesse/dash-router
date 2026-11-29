@@ -45,7 +45,7 @@ Keyword arguments:
     Group of UrlParam components (`group=...`) that is written to the
     URL. Without a group only `setParams` / `clear` are applied.
 
-- history (a value equal to: 'replace', 'push'; default 'push'):
+- history (a value equal to: 'push', 'replace'; default 'push'):
     \"push\" adds a browser history entry, \"replace\" does not.
     Default \"push\".
 
@@ -95,7 +95,7 @@ Keyword arguments:
         prop: typing.Optional[str] = None,
         clear: typing.Optional[typing.Sequence[str]] = None,
         setParams: typing.Optional[typing.Dict[typing.Union[str, float, int], str]] = None,
-        history: typing.Optional[Literal["replace", "push"]] = None,
+        history: typing.Optional[Literal["push", "replace"]] = None,
         id: typing.Optional[typing.Union[str, dict]] = None,
         tabIndex: typing.Optional[NumberType] = None,
         loading_state: typing.Optional["LoadingState"] = None,

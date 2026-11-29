@@ -46,6 +46,8 @@ Define `config = RouteConfig(...)` in a `page.py`. Every field is stored on the 
 | --- | --- | --- |
 | `default_child` | `str \| None` | Child folder rendered when the URL stops at this node ([details](routing.md#when-the-url-stops-at-a-parent)). |
 | `is_static` | `bool` | Render without the shell ([details](routing.md#standalone-pages-is_statictrue)). |
+| `is_root` | `bool` | Break out of intermediate ancestor shells and render directly under the root shell (or root). |
+| `keep_mounted` | `bool` | Hold previous rendered DOM on screen while a lazy `loading.py` child (or this slot, when set on a slot's `page.py`) reloads instead of flashing its skeleton ([details](transitions.md#initial-skeleton-vs-holding-previous-content-keep_mounted)). Default `False`. |
 | `title` | `str \| Callable \| None` | Document title, a string or a function of the route variables ([details](navigation.md#page-titles)). |
 | `default` | layout | Inline `default.py`. |
 | `loading` | layout | Inline `loading.py`. |
@@ -79,23 +81,34 @@ Defining both the role name and `layout` in the same file raises `RouteConfigCon
 
 ## Containers
 
+`ChildContainer`, `SlotContainer`, and `LazyContainer` are Dash React components bundled in `dash_router` that stay mounted across navigations, optionally hold previous content during lazy reloads (`keep_mounted=True`), and coordinate with enclosing `Morph` and `Transition` wrappers.
+
 | Class | Passed to layouts as | Notes |
 | --- | --- | --- |
-| `RootContainer(initial_children=None)` | — | Put once in `app.layout`. `RootContainer.ids` holds the ids of the location (`location`), the page container (`container`), the wrapper (`wrapper`) and the committed URL store (`committed_store`). |
-| `ChildContainer(layout=None, parent_id="/", active=None, base=None)` | `children` | `.props.active` is the active child's URL segment. `.props.base` is the browser path of the parent, for example `/orders/1003`. Id: `ChildContainer.ids.container(parent_node_id)`. |
-| `SlotContainer(layout=None, parent_id="/", slot_name="")` | the slot's name | Id: `SlotContainer.ids.container(parent_node_id, slot_name)`. |
-| `LazyContainer(layout=None, lazy_key="", *, route=None)` | — | Holds a deferred subtree (a `loading.py` boundary or a generator layout) during navigation. `layout` is its skeleton (or `None`). `route` is the `data-route` payload `{node_id, url, extra?}` that its stream loads. The router creates these. |
+| `RootContainer(initial_children=None, *, keep_mounted=False)` | — | Put once in `app.layout`. Wrap with `Morph(...)` or `Transition(...)` to animate top-level and `is_root=True` route swaps. `RootContainer.ids` holds `location`, `container`, `wrapper`, and `committed_store`. |
+| `ChildContainer(layout=None, parent_id="/", active=None, base=None, *, keep_mounted=False)` | `children` | `.props.active` is the active child's URL segment. `.props.base` is the browser path of the parent, for example `/orders/1003`. `keep_mounted=True` (from `RouteConfig(keep_mounted=True)` on the parent) holds previous child DOM during lazy loads. Id: `ChildContainer.ids.container(parent_node_id)`. |
+| `SlotContainer(layout=None, parent_id="/", slot_name="", *, keep_mounted=False)` | the slot's name | `keep_mounted=True` (from `RouteConfig(keep_mounted=True)` on the slot's `page.py`) holds previous slot DOM while a lazy reload resolves. Id: `SlotContainer.ids.container(parent_node_id, slot_name)`. |
+| `LazyContainer(layout=None, lazy_key="", *, route=None)` | — | Holds a deferred subtree (a `loading.py` boundary or a generator layout) during navigation, signals `dash-router:lazy-ready` when resolved, and flushes pending morphs. `layout` is its skeleton (or `None`). `route` is the `data-route` payload `{node_id, url, extra?}` that its stream loads. The router creates these. |
 
 ## Components
 
-Dash components that sync the page with the URL. They run in the browser, without callbacks ([Navigation](navigation.md#links), [Query parameters](query-params.md#urlparam-and-urlcommit)).
+Dash components for navigation, URL state, transitions, and shared-element morphs. They run in the browser, without callbacks ([Navigation](navigation.md#links), [Query parameters](query-params.md#urlparam-and-urlcommit), [Transitions](transitions.md)).
 
 | Component | Signature | Meaning |
 | --- | --- | --- |
-| `Link` | `Link(children, href, *, replace=False, match="prefix")` | In-page link. Marks itself active with `aria-current="page"` and `data-active="true"`. `match="exact"` only matches the path itself. |
 | `UrlSegment` | `UrlSegment(component, container=None, *, base=None, prop="value", default=None, history="push", keep_query=True)` | Syncs one prop of `component` (`value` of a tab bar) with the URL path segment after `base`. `container` is the layout's `ChildContainer`: its `props.base` and `props.active` are used unless `base=` is given. Choosing a value pushes `{base}/{value}`, the `default` value writes `base`. Back and forward update the prop ([details](navigation.md#tabs-in-the-url-urlsegment)). |
 | `UrlParam` | `UrlParam(component, param, *, clear=None, prop="value", format="auto", default=..., history="push", debounce=0, two_way=False, group=None, commit_on=None, set_params=None)` | Syncs one prop of `component` with the query parameter `param`. |
 | `UrlCommit` | `UrlCommit(component, group=None, *, prop="n_clicks", clear=None, set_params=None, history="push")` | Writes the values of a `group` of `UrlParam`s (or fixed `set_params`) when its child's `prop` changes. |
+| `Transition` | `Transition(children, *, type="fade", duration=180, easing="ease-out", mode="cross-fade", disabled=False)` | Animates updates to wrapped `RootContainer`, `ChildContainer`, `SlotContainer`, or Dash subtrees (`fade`, `fade-up`, `fade-down`, `slide-left`, `slide-right`, `scale`, `none`; [details](transitions.md#view-transitions-transition)). |
+| `Morph` | `Morph(children, *, disabled=False, duration=None, easing=None, stagger=None)` | Runs shared-element morphs (`data-morph`) across updates to wrapped `RootContainer`, `ChildContainer`, `SlotContainer`, or sibling containers ([details](transitions.md#shared-element-morphs-morph-and-morph)). |
+
+## Shared-element morph helpers
+
+| Name | Signature | Meaning |
+| --- | --- | --- |
+| `morph` | `morph(*parts, child=None, alias=None)` | Returns `data-morph*` props to unpack onto a component for a one-off shared-element morph ([details](transitions.md#shared-element-morphs-morph-and-morph)). |
+| `morph.group` | `morph.group(prefix=None) -> MorphGroup` | Creates a scoped `MorphGroup` (derives a deterministic prefix automatically when `prefix` is omitted). |
+| `MorphGroup` | `group(*parts, child=None, alias=None)` / `group.alias(*parts, child=None)` | Builds non-colliding `data-morph` / `data-morph-alias` props for real components and `loading.py` skeletons. |
 
 ## Navigation
 

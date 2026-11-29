@@ -50,7 +50,7 @@ A generator layout runs until it returns. A navigation that does not patch its c
 
 ## Lazy boundaries or generators do not stream
 
-Streaming `LazyContainer`s need the Risk Shield patched `dash-renderer` (`packages/dash`). Plain navigation works on stock Dash, but boundaries and generator layouts are only streamed by the patched renderer. Check that the app serves the patched renderer ([requirements](getting-started.md#requirements)).
+Streaming `LazyContainer`s require a patched `dash-renderer` with streamed `Output` initial-call execution and stream cancellation. Plain navigation works on stock Dash, but boundaries and generator layouts are only streamed by the patched renderer. Check that the app serves the patched renderer ([requirements](getting-started.md#requirements)).
 
 ## `get_current_url()` returns `/` inside a layout
 

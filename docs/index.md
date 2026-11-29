@@ -18,7 +18,8 @@ It is built on Dash's own backend wrapper (`app.backend`) and runs on Quart or F
 | Error boundaries | An `error.py` replaces only the failing part of the page. | [Data, loading and errors](data-loading.md#errorpy-error-boundaries) |
 | Typed query parameters | Layout arguments read the query string, with type coercion, Enums and Pydantic models. | [Query parameters](query-params.md) |
 | Fine-grained updates | A query change re-renders only the nodes that declare that parameter. | [Query parameters](query-params.md#subscriptions-who-re-renders) |
-| Navigation helpers | `Link`, `navigate`, `url_for` and `Url`. `Link` navigates in-page and marks the active link. | [Navigation](navigation.md) |
+| Navigation helpers | `navigate`, `url_for` and `Url` work with `dcc.Link`, `dmc.Anchor`, and `dmc.NavLink`. | [Navigation](navigation.md) |
+| Transitions & morphs | Wrap slots, child routes, or `RootContainer` with `Transition` and `Morph` (`morph` / `morph.group()`). | [Transitions and streaming](transitions.md#view-transitions-transition) |
 | Query state without callbacks | `UrlParam` and `UrlCommit` sync a control with a query parameter, in the browser. | [Query parameters](query-params.md#urlparam-and-urlcommit) |
 | Page titles | `title` in `RouteConfig`, set from the server together with the navigation. | [Navigation](navigation.md#page-titles) |
 | Route tests | Test `(old_url, new_url) -> rendered segments` without a server or browser. | [Testing routes](testing.md) |
@@ -97,7 +98,7 @@ Any other `.py` file in a route folder (for example `models.py`) is not a route,
 ## Words used in these docs
 
 - **Node**: one route folder (with `page.py`, or a slot with only `default.py` / sub-routes). Its id is its path relative to `pages/`, for example `orders/[order_id]` or `overview/(kpis)`.
-- **Container**: the `html.Div` the router passes into a layout (`children`, or one per slot). The router patches containers in place on later navigations.
+- **Container**: the React container component the router passes into a layout (`ChildContainer` for `children`, `SlotContainer` per slot). They stay mounted and are patched in place on later navigations, optionally holding previous DOM during lazy loads (`RouteConfig(keep_mounted=True)`) and integrating with enclosing `Transition` and `Morph` wrappers. (`RootContainer`'s inner page slot is also a `ChildContainer`.)
 - **Transition**: one navigation from an old URL to a new URL. The router compares what both URLs match and patches only the containers whose content changed.
 - **Frame**: one batch of container updates sent to the browser. A navigation sends its response (the patched containers) at once, and each lazy boundary or generator layout then sends its own frames as it finishes.
 
@@ -109,7 +110,7 @@ Any other `.py` file in a route folder (for example `models.py`) is not a route,
 4. [Slots and parallel routes](parallel-routes.md): passive slots, slots with their own routes, `default.py` and empty slots.
 5. [Data, loading and errors](data-loading.md): `api.py`, `loading.py`, streaming and `error.py`.
 6. [Query parameters](query-params.md): typed parameters, Pydantic models, subscriptions, extra routing inputs.
-7. [Navigation](navigation.md): links, `Link`, `navigate`, `url_for`, `Url`, page titles.
+7. [Navigation](navigation.md): links, `UrlSegment`, `navigate`, `url_for`, `Url`, page titles.
 8. [Transitions and streaming](transitions.md): what happens during a navigation, and when loading states appear.
 9. [Testing routes](testing.md): `RouteTester` and inline route specs.
 10. [API reference](api-reference.md): every public class and function.

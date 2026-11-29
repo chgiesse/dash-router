@@ -20,17 +20,18 @@ ComponentType = typing.Union[
 ]
 
 
-class Link(Component):
-    """A Link component.
-Navigation link that updates the URL in-page (no reload) and marks itself active
+class ChildContainer(Component):
+    """A ChildContainer component.
+Child route container patched in place on navigation
 
 Keyword arguments:
 
 - children (a list of or a singular dash component, string or number; optional):
-    Content of the link.
+    Active child route content.
 
 - id (string; optional):
-    Unique ID to identify this component in Dash callbacks.
+    Unique ID (string or pattern-matching dict) to identify this
+    container in Dash callbacks.
 
 - aria-* (string; optional):
     Wild card aria attributes.
@@ -41,8 +42,9 @@ Keyword arguments:
 - data-* (string; optional):
     Wild card data attributes.
 
-- href (string; required):
-    Target URL. Same-origin targets navigate in-page without a reload.
+- keepMounted (boolean; default False):
+    Hold previous rendered DOM on screen while an incoming lazy child
+    (`loading.py`) loads. Default False.
 
 - loading_state (dict; optional):
     Object that holds the loading state object coming from
@@ -59,27 +61,12 @@ Keyword arguments:
     - component_name (string; required):
         Holds the name of the component that is loading.
 
-- match (a value equal to: 'exact', 'prefix'; default 'prefix'):
-    \"exact\" matches the pathname, \"prefix\" also matches sub-paths
-    (href \"/\" only matches \"/\"). Default \"prefix\".
-
-- replace (boolean; default False):
-    Replace the current history entry instead of adding one. Default
-    False.
-
 - tabIndex (number; optional):
-    tab-index.
-
-- target (string; optional):
-    Anchor target, e.g. \"_blank\". Targets other than \"_self\" are
-    left to the browser.
-
-- title (string; optional):
-    Tooltip text."""
+    tab-index."""
     _children_props: typing.List[str] = []
     _base_nodes = ['children']
     _namespace = 'dash_router'
-    _type = 'Link'
+    _type = 'ChildContainer'
     LoadingState = TypedDict(
         "LoadingState",
             {
@@ -93,32 +80,23 @@ Keyword arguments:
     def __init__(
         self,
         children: typing.Optional[ComponentType] = None,
-        href: typing.Optional[str] = None,
-        replace: typing.Optional[bool] = None,
-        match: typing.Optional[Literal["exact", "prefix"]] = None,
-        target: typing.Optional[str] = None,
-        title: typing.Optional[str] = None,
         className: typing.Optional[str] = None,
         style: typing.Optional[typing.Any] = None,
+        keepMounted: typing.Optional[bool] = None,
         id: typing.Optional[typing.Union[str, dict]] = None,
         tabIndex: typing.Optional[NumberType] = None,
         loading_state: typing.Optional["LoadingState"] = None,
         **kwargs
     ):
-        self._prop_names = ['children', 'id', 'aria-*', 'className', 'data-*', 'href', 'loading_state', 'match', 'replace', 'style', 'tabIndex', 'target', 'title']
+        self._prop_names = ['children', 'id', 'aria-*', 'className', 'data-*', 'keepMounted', 'loading_state', 'style', 'tabIndex']
         self._valid_wildcard_attributes =            ['data-', 'aria-']
-        self.available_properties = ['children', 'id', 'aria-*', 'className', 'data-*', 'href', 'loading_state', 'match', 'replace', 'style', 'tabIndex', 'target', 'title']
+        self.available_properties = ['children', 'id', 'aria-*', 'className', 'data-*', 'keepMounted', 'loading_state', 'style', 'tabIndex']
         self.available_wildcard_properties =            ['data-', 'aria-']
         _explicit_args = kwargs.pop('_explicit_args')
         _locals = locals()
         _locals.update(kwargs)  # For wildcard attrs and excess named props
         args = {k: _locals[k] for k in _explicit_args if k != 'children'}
 
-        for k in ['href']:
-            if k not in args:
-                raise TypeError(
-                    'Required argument `' + k + '` was not specified.')
+        super(ChildContainer, self).__init__(children=children, **args)
 
-        super(Link, self).__init__(children=children, **args)
-
-setattr(Link, "__init__", _explicitize_args(Link.__init__))
+setattr(ChildContainer, "__init__", _explicitize_args(ChildContainer.__init__))
