@@ -4,19 +4,7 @@ Every navigation, whatever triggered it, goes through the router's `dcc.Location
 
 ## Links
 
-`dash_router.Link` changes the URL without reloading the page and marks itself as active:
-
-```python
-from dash_router import Link
-
-Link("Orders", href="/orders")                     # active on /orders and /orders/...
-Link("Overview", href="/overview", match="exact")  # active on /overview only
-Link("Orders", href="/orders", replace=True)       # replace the history entry instead of adding one
-```
-
-The active link gets `aria-current="page"` and `data-active="true"`, so you can style it. It reads the browser's URL itself, so it stays correct in a persistent shell that the router does not re-render, such as a header or a sidebar. Ctrl/Cmd and middle clicks, a `target` other than `_self`, and links to another origin are left to the browser.
-
-Other components also change the URL without a reload:
+Standard Dash and Dash Mantine links change the URL without reloading the page:
 
 ```python
 from dash import dcc
@@ -27,7 +15,7 @@ dmc.Anchor("Order 1003", href="/orders/1003")
 dmc.NavLink(label="Customers", href="/customers", active="partial")
 ```
 
-`dmc.NavLink(active="partial" | "exact" | "exact-with-search")` also follows the router's location by itself, so a sidebar of NavLinks in a persistent shell needs no callback to highlight the current page.
+`dmc.NavLink(active="partial" | "exact" | "exact-with-search")` follows the router's location by itself, so a sidebar of NavLinks in a persistent shell needs no callback to highlight the current page.
 
 A plain `html.A(href=...)` reloads the whole page. It still works, but you lose the persistent shell and the partial update.
 
@@ -144,8 +132,8 @@ url_for("orders/[order_id]", filters, order_id=1003, page=1)
 url_for("orders/[order_id]", filters, order_id=1003, page=None)
 # "/orders/1003?status=delayed"
 
-# Use directly in Link or navigate()
-Link("Order #1003", url_for("orders/[order_id]", filters, order_id=1003))
+# Use directly in dcc.Link, dmc.Anchor, or navigate()
+dcc.Link("Order #1003", href=url_for("orders/[order_id]", filters, order_id=1003))
 navigate(url_for("orders", status=OrderStatus.DELAYED, q="berg"))
 ```
 

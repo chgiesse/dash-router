@@ -1,6 +1,6 @@
 import { DashContainerProps } from 'props/dash';
 import React from 'react';
-import { LazyContainerBase } from '../utils/transition';
+import { LazyContainerBoundary } from '../utils/container';
 
 interface Props extends DashContainerProps {
     /** Loading skeleton initially, replaced by resolved route content */
@@ -11,9 +11,9 @@ interface Props extends DashContainerProps {
     style?: Record<string, string | number>;
 }
 
-/** Deferred route boundary that cross-fades smoothly from its skeleton to resolved content */
+/** Deferred route boundary that signals when its skeleton resolves to real content */
 const LazyContainer = (props: Props) => {
-    return <LazyContainerBase {...props} />;
+    return <LazyContainerBoundary {...props} />;
 };
 
 export default LazyContainer;

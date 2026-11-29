@@ -17,8 +17,8 @@ class RouteConfig(BaseModel):
     default_child: str | None = None
     is_static: bool = False
     is_root: bool = False
-    # Run shared-element morphs in this node's `children` container when its child route changes.
-    morph: bool = False
+    # Hold previous rendered DOM on screen while a lazy child/slot (`loading.py`) reloads instead of flashing its skeleton.
+    keep_mounted: bool = False
     title: str | Callable[..., str] | None = None
     description: str | None = None
     name: str | None = None
@@ -139,6 +139,10 @@ class RouteNode:
     @property
     def is_root(self) -> bool:
         return self.config.is_root
+
+    @property
+    def keep_mounted(self) -> bool:
+        return self.config.keep_mounted
 
     @property
     def default_child(self) -> str | None:

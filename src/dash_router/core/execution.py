@@ -92,14 +92,26 @@ class _Renderer:
         base = self.base_href(matched)
 
         async def child() -> ChildContainer:
-            morph = node.config.morph
+            keep_mounted = node.config.keep_mounted
             if matched.child is None:
-                return ChildContainer(None, node.node_id, base=base, morph=morph)
+                return ChildContainer(None, node.node_id, base=base, keep_mounted=keep_mounted)
             content = await self.render(matched.child)
-            return ChildContainer(content, node.node_id, matched.child.active_segment, base=base, morph=morph)
+            return ChildContainer(
+                content,
+                node.node_id,
+                matched.child.active_segment,
+                base=base,
+                keep_mounted=keep_mounted,
+            )
 
         async def slot(name: str, sub: MatchedNode) -> SlotContainer:
-            return SlotContainer(await self.render(sub), node.node_id, name)
+            slot_node = self.tree.nodes[sub.node_id]
+            return SlotContainer(
+                await self.render(sub),
+                node.node_id,
+                name,
+                keep_mounted=slot_node.config.keep_mounted,
+            )
 
         jobs: dict[str, Awaitable[Any]] = {}
         if node.accepts_children or node.has_child_routes:

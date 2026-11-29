@@ -97,8 +97,22 @@ function setBounded<K, V>(map: Map<K, V>, key: K, value: V): void {
     }
 }
 
-let pending: { snapshot: MorphSnapshot; expiresAt: number; timer: ReturnType<typeof setTimeout> } | null = null;
-let active: { animations: Animation[]; hidden: HTMLElement[]; cleanup: () => void } | null = null;
+export interface MorphOptions {
+    /** Fixed flight duration in ms. When omitted, duration scales with distance (220–340ms). */
+    duration?: number;
+    /** CSS easing function for the flight. Default `cubic-bezier(0.4, 0, 0.2, 1)`. */
+    easing?: string;
+    /** Delay in ms between staggered shared elements. Default `10`. */
+    stagger?: number;
+}
+
+let pending: {
+    snapshot: MorphSnapshot;
+    options?: MorphOptions;
+    expiresAt: number;
+    timer: ReturnType<typeof setTimeout>;
+} | null = null;
+let active: { animations: Animation[]; hidden: HTMLElement[]; keys: Set<string>; cleanup: () => void } | null = null;
 let parked: { ghosts: HTMLElement[]; keys: string[]; landed: boolean; timer: ReturnType<typeof setTimeout> } | null =
     null;
 let minAttrUntil = 0;
@@ -330,8 +344,17 @@ function tryResolveParked(flash = true): void {
     });
 }
 
+/** Keys currently flying in an active morph (used by Transition overlays to avoid duplicating flying elements). */
+export function getActiveMorphKeys(): ReadonlySet<string> | null {
+    return active ? active.keys : null;
+}
+
 /** Fly ghosts from the recorded boxes to the matching elements in `scope`. Returns false if nothing matched. */
-export function runMorph(snapshot: MorphSnapshot, scope: ParentNode = document): boolean {
+export function runMorph(
+    snapshot: MorphSnapshot,
+    scope: ParentNode = document,
+    options?: MorphOptions
+): boolean {
     if (prefersReducedMotion()) return false;
     const targets = collectTargets(scope);
 
@@ -387,8 +410,17 @@ export function runMorph(snapshot: MorphSnapshot, scope: ParentNode = document):
 
     // One duration for the whole group, so the shared elements move as one; longer trips take a little longer.
     const distance = flights.reduce((max, f) => Math.max(max, Math.hypot(f.dx, f.dy)), 0);
-    const duration = Math.round(Math.min(MAX_DURATION_MS, Math.max(MIN_DURATION_MS, 200 + distance * 0.2)));
+    const duration =
+        typeof options?.duration === 'number' && Number.isFinite(options.duration) && options.duration > 0
+            ? Math.round(options.duration)
+            : Math.round(Math.min(MAX_DURATION_MS, Math.max(MIN_DURATION_MS, 200 + distance * 0.2)));
+    const easing = options?.easing || EASING;
+    const stagger =
+        typeof options?.stagger === 'number' && Number.isFinite(options.stagger) && options.stagger >= 0
+            ? options.stagger
+            : STAGGER_MS;
 
+    const flyingKeys = new Set<string>();
     flights.forEach(({ pair: { key, record, el, standIn }, rect, dx, dy, sx, sy }, index) => {
         // On a stand-in the ghost ends in the remembered look of the real element (and shows its content).
         const endLook = standIn ? standIn.look : readLook(el);
@@ -400,6 +432,7 @@ export function runMorph(snapshot: MorphSnapshot, scope: ParentNode = document):
         document.body.appendChild(ghost);
         el.style.visibility = 'hidden';
         hidden.push(el);
+        flyingKeys.add(key);
         if (standIn) {
             parkedGhosts.push(ghost);
             parkedKeys.push(key);
@@ -408,7 +441,7 @@ export function runMorph(snapshot: MorphSnapshot, scope: ParentNode = document):
         }
 
         // Transform and opacity only: the compositor runs these even while the main thread is busy rendering.
-        const timing: KeyframeAnimationOptions = { duration, delay: index * STAGGER_MS, easing: EASING, fill: 'both' };
+        const timing: KeyframeAnimationOptions = { duration, delay: index * stagger, easing, fill: 'both' };
         const blend: KeyframeAnimationOptions = { ...timing, duration: Math.round(duration * 0.6) };
         animations.push(
             ghost.animate(arcKeyframes(dx, dy, sx, sy), timing),
@@ -447,7 +480,7 @@ export function runMorph(snapshot: MorphSnapshot, scope: ParentNode = document):
             html.removeAttribute(ROOT_ATTR);
         }
     };
-    const current = { animations, hidden, cleanup };
+    const current = { animations, hidden, keys: flyingKeys, cleanup };
     active = current;
     const finish = () => {
         if (active !== current) return;
@@ -459,7 +492,7 @@ export function runMorph(snapshot: MorphSnapshot, scope: ParentNode = document):
         }
     };
     // Animations don't advance in a hidden tab; never hold state longer than the flight should take.
-    const safety = setTimeout(finish, duration + flights.length * STAGGER_MS + 1000);
+    const safety = setTimeout(finish, duration + flights.length * stagger + 1000);
     Promise.all(animations.map((a) => a.finished.catch(() => undefined))).then(finish);
     return true;
 }
@@ -485,13 +518,13 @@ function clearPending(): void {
 }
 
 /** Run now if the targets (or their stand-ins) are rendered, otherwise wait for them (`flushPendingMorph`). */
-export function startMorph(snapshot: MorphSnapshot, scope: ParentNode): void {
+export function startMorph(snapshot: MorphSnapshot, scope: ParentNode, options?: MorphOptions): void {
     clearPending();
-    if (runMorph(snapshot, scope)) return;
+    if (runMorph(snapshot, scope, options)) return;
     const timer = setTimeout(() => {
         pending = null;
     }, PENDING_MS);
-    pending = { snapshot, expiresAt: Date.now() + PENDING_MS, timer };
+    pending = { snapshot, options, expiresAt: Date.now() + PENDING_MS, timer };
 }
 
 /** Called whenever routed content lands (lazy boundary resolved). */
@@ -499,10 +532,10 @@ export function flushPendingMorph(): void {
     hideRealTargetsDuringFlight();
     tryResolveParked();
     if (!pending) return;
-    const { snapshot, expiresAt } = pending;
+    const { snapshot, options, expiresAt } = pending;
     if (Date.now() > expiresAt) {
         clearPending();
         return;
     }
-    if (runMorph(snapshot)) clearPending();
+    if (runMorph(snapshot, document, options)) clearPending();
 }

@@ -46,7 +46,7 @@ Keyword arguments:
     Segment the bare `base` URL stands for; selecting it writes `base`
     without the segment.
 
-- history (a value equal to: 'replace', 'push'; optional):
+- history (a value equal to: 'push', 'replace'; optional):
     \"push\" adds a browser history entry, \"replace\" does not.
     Default \"push\".
 
@@ -93,7 +93,7 @@ Keyword arguments:
         base: typing.Optional[str] = None,
         prop: typing.Optional[str] = None,
         default: typing.Optional[str] = None,
-        history: typing.Optional[Literal["replace", "push"]] = None,
+        history: typing.Optional[Literal["push", "replace"]] = None,
         keepQuery: typing.Optional[bool] = None,
         id: typing.Optional[typing.Union[str, dict]] = None,
         tabIndex: typing.Optional[NumberType] = None,

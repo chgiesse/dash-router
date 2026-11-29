@@ -367,13 +367,13 @@ def test_basedpyright_validates_generated_stubs(tmp_path: Path):
         tmp_path / "check_valid.py",
         """
         from pydantic import BaseModel
-        from dash_router import DashRouter, Link, RouteConfig, RouteId, url_for
+        from dash_router import DashRouter, Morph, RouteConfig, RouteId, Transition, url_for
         from models import OrderFilters, OrderStatus
 
         class OrderRef(BaseModel):
             order_id: int
 
-        _keep = (DashRouter, Link, RouteConfig)
+        _keep = (DashRouter, Morph, RouteConfig, Transition)
         rid: RouteId = "orders/[order_id]"
         filters = OrderFilters(status=OrderStatus.OPEN, page=2)
 

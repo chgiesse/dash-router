@@ -64,7 +64,7 @@ Keyword arguments:
     Defer the write until the group is committed by a UrlCommit (or
     `commitOn`).
 
-- history (a value equal to: 'replace', 'push'; optional):
+- history (a value equal to: 'push', 'replace'; optional):
     \"push\" adds a browser history entry, \"replace\" does not.
     Default \"push\".
 
@@ -121,7 +121,7 @@ Keyword arguments:
         format: typing.Optional[Literal["string", "number", "boolean", "auto", "list", "json"]] = None,
         clear: typing.Optional[typing.Sequence[str]] = None,
         default: typing.Optional[typing.Any] = None,
-        history: typing.Optional[Literal["replace", "push"]] = None,
+        history: typing.Optional[Literal["push", "replace"]] = None,
         debounce: typing.Optional[NumberType] = None,
         twoWay: typing.Optional[bool] = None,
         group: typing.Optional[str] = None,

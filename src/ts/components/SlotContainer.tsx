@@ -1,6 +1,6 @@
 import { DashContainerProps } from 'props/dash';
 import React from 'react';
-import { TransitionContainerBase } from '../utils/transition';
+import { RouteContainer } from '../utils/container';
 
 interface Props extends DashContainerProps {
     /** Content rendered inside the parallel slot */
@@ -9,11 +9,13 @@ interface Props extends DashContainerProps {
     className?: string;
     /** Inline CSS style */
     style?: Record<string, string | number>;
+    /** Hold previous rendered DOM on screen while an incoming lazy slot (`loading.py`) reloads. Default false. */
+    keepMounted?: boolean;
 }
 
-/** Parallel slot container that holds previous content during lazy reloads and cross-fades transitions */
-const SlotContainer = (props: Props) => {
-    return <TransitionContainerBase {...props} morph={false} />;
+/** Parallel slot container patched in place on navigation */
+const SlotContainer = ({ keepMounted = false, ...props }: Props) => {
+    return <RouteContainer {...props} keepMounted={keepMounted} />;
 };
 
 export default SlotContainer;

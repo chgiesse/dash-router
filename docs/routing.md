@@ -177,6 +177,8 @@ router = DashRouter(app, pages_folder="pages", not_found_layout=not_found)
 | --- | --- |
 | `default_child` | Child folder rendered when the URL stops at this node. |
 | `is_static` | Render this route without the shell. |
+| `is_root` | Break out of intermediate ancestor shells and render directly under the root shell (or root). |
+| `keep_mounted` | Hold previous rendered DOM on screen while a lazy (`loading.py`) child or slot reloads instead of flashing its skeleton. |
 | `title` | Document title while this node is the deepest titled node of the main branch ([details](navigation.md#page-titles)). |
 | `default`, `loading`, `error` | Inline alternatives to `default.py`, `loading.py` and `error.py`. Defining both the field and the file raises `RouteConfigConflictError`. |
 

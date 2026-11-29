@@ -943,7 +943,11 @@ def test_history_guard_resumes_push_after_failed_or_settled_navigation():
     const Module = require("module");
     const origLoad = Module._load;
     Module._load = function(request, parent, isMain) {{
-      if (request === "react") return {{ Component: class {{}}, memo: (c) => c }};
+      if (request === "react") return {{
+        Component: class {{}},
+        memo: (c) => c,
+        createContext: (v) => ({{ Provider: () => null, _defaultValue: v }}),
+      }};
       return origLoad.call(this, request, parent, isMain);
     }};
     require({json.dumps(str(bundle_path))});
@@ -965,3 +969,55 @@ def test_history_guard_resumes_push_after_failed_or_settled_navigation():
     proc = subprocess.run(["node", "-e", script], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
     assert json.loads(proc.stdout) == [["push", "/b"], ["replace", "/c"], ["push", "/c"]]
+
+
+def test_keep_mounted_propagates_from_route_config_to_slot_and_child_containers():
+    from dash_router import ChildContainer, SlotContainer
+
+    tester = RouteTester.from_spec(
+        {
+            "reports": {
+                "keep_mounted": True,
+                "(table)": {"keep_mounted": True, "loading": True},
+                "(summary)": {"loading": True},
+                "[report_id]": {},
+            }
+        }
+    )
+
+    assert tester.tree.nodes["reports"].keep_mounted is True
+    assert tester.tree.nodes["reports/(table)"].keep_mounted is True
+    assert tester.tree.nodes["reports/(summary)"].keep_mounted is False
+
+    res = tester.transition(None, "/reports/42")
+    updates = asyncio.run(res.render())
+    root_div = updates[0].children
+
+    found_slots: dict[str, SlotContainer] = {}
+    found_child: ChildContainer | None = None
+
+    def walk(node: Any) -> None:
+        nonlocal found_child
+        if isinstance(node, SlotContainer):
+            slot_id = getattr(node, "id")
+            found_slots[slot_id["index"]] = node
+        elif isinstance(node, ChildContainer):
+            found_child = node
+        children = getattr(node, "children", None)
+        if isinstance(children, list | tuple):
+            for item in children:
+                walk(item)
+        elif children is not None:
+            walk(children)
+
+    walk(root_div)
+
+    assert found_child is not None
+    assert getattr(found_child, "keepMounted") is True
+    assert getattr(found_slots["reports-slot-table"], "keepMounted") is True
+    assert getattr(found_slots["reports-slot-summary"], "keepMounted") is False
+
+    root_default = RootContainer()
+    assert getattr(root_default.children[1], "keepMounted") is False
+    root_kept = RootContainer(keep_mounted=True)
+    assert getattr(root_kept.children[1], "keepMounted") is True

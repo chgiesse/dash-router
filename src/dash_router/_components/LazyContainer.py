@@ -22,7 +22,7 @@ ComponentType = typing.Union[
 
 class LazyContainer(Component):
     """A LazyContainer component.
-Deferred route boundary that cross-fades smoothly from its skeleton to resolved content
+Deferred route boundary that signals when its skeleton resolves to real content
 
 Keyword arguments:
 

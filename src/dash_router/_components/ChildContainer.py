@@ -22,7 +22,7 @@ ComponentType = typing.Union[
 
 class ChildContainer(Component):
     """A ChildContainer component.
-Child route container that holds previous content during lazy reloads and optionally morphs shared elements
+Child route container patched in place on navigation
 
 Keyword arguments:
 
@@ -42,6 +42,10 @@ Keyword arguments:
 - data-* (string; optional):
     Wild card data attributes.
 
+- keepMounted (boolean; default False):
+    Hold previous rendered DOM on screen while an incoming lazy child
+    (`loading.py`) loads. Default False.
+
 - loading_state (dict; optional):
     Object that holds the loading state object coming from
     dash-renderer. For use with dash<3.
@@ -56,10 +60,6 @@ Keyword arguments:
 
     - component_name (string; required):
         Holds the name of the component that is loading.
-
-- morph (boolean; default False):
-    Run shared-element morphs (`data-morph`) when the child route
-    changes. Off by default.
 
 - tabIndex (number; optional):
     tab-index."""
@@ -82,15 +82,15 @@ Keyword arguments:
         children: typing.Optional[ComponentType] = None,
         className: typing.Optional[str] = None,
         style: typing.Optional[typing.Any] = None,
-        morph: typing.Optional[bool] = None,
+        keepMounted: typing.Optional[bool] = None,
         id: typing.Optional[typing.Union[str, dict]] = None,
         tabIndex: typing.Optional[NumberType] = None,
         loading_state: typing.Optional["LoadingState"] = None,
         **kwargs
     ):
-        self._prop_names = ['children', 'id', 'aria-*', 'className', 'data-*', 'loading_state', 'morph', 'style', 'tabIndex']
+        self._prop_names = ['children', 'id', 'aria-*', 'className', 'data-*', 'keepMounted', 'loading_state', 'style', 'tabIndex']
         self._valid_wildcard_attributes =            ['data-', 'aria-']
-        self.available_properties = ['children', 'id', 'aria-*', 'className', 'data-*', 'loading_state', 'morph', 'style', 'tabIndex']
+        self.available_properties = ['children', 'id', 'aria-*', 'className', 'data-*', 'keepMounted', 'loading_state', 'style', 'tabIndex']
         self.available_wildcard_properties =            ['data-', 'aria-']
         _explicit_args = kwargs.pop('_explicit_args')
         _locals = locals()
