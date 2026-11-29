@@ -1,6 +1,6 @@
 """`(old_url, new_url) -> rendered segments` tests for the showcase, one per tour step.
 
-Run: `pytest packages/dash-router/examples/showcase/tests`
+Run: `pytest examples/showcase/tests`
 """
 
 import sys

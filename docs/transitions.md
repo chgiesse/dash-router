@@ -33,14 +33,14 @@ A navigation has two parts:
 1. **The navigation response.** One plain callback plans the transition, runs every endpoint outside a lazy boundary, and returns the patched containers together with the committed URL store (`url`, `seq`, `extra` and the page `title`). Dash applies them together.
 2. **Lazy boundaries.** A `loading.py` boundary and a generator layout (a layout that uses `yield` or is an `async def` generator) are not rendered in the response. The response contains a `LazyContainer` in their place, holding the `loading.py` skeleton (or nothing, when there is no `loading.py`). Each `LazyContainer` then runs its own streaming callback. That callback runs the boundary's endpoint, its layout and everything below it down to the next boundary, and sends the result when it is ready.
 
-A generator layout streams several frames: each `yield` sends an update, and a bare `yield` sends a flush without replacing what is already on screen. The browser runs the initial calls of any newly mounted callbacks, including no-output callbacks (see [Layouts](layouts.md#callbacks-inside-routes)).
+A generator layout streams several frames: each `yield` sends an update, and a bare `yield` sends a flush without replacing what is already on screen. The browser runs the initial calls of newly mounted callbacks that have an `Output` (matching stock Dash; see [Layouts](layouts.md#callbacks-inside-routes)).
 
 A navigation with two boundaries therefore looks like this:
 
 - The click sends the navigation. The response arrives with the new page and the skeletons.
 - Each boundary's stream starts when its `LazyContainer` mounts and replaces its skeleton when it finishes. The streams run independently, in the order they finish.
 
-Streaming `LazyContainer`s require the Risk Shield patched `dash-renderer` (`packages/dash`). Plain navigation, without boundaries, works on stock Dash.
+Streaming `LazyContainer`s require a patched `dash-renderer` with streamed `Output` initial-call execution and stream cancellation. Plain navigation, without boundaries, works on stock Dash.
 
 ## Loading states come from the server
 

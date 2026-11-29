@@ -365,14 +365,14 @@ async def render_lazy(
                 if first:
                     yield None
                 break
+            if item is None:
+                # A bare `yield` flushes `set_props` without replacing the skeleton or frame 1.
+                yield no_update
+                continue
             if first:
                 first = False
-                if item is not None:
-                    _check_children(node, matched, item)
-                yield item
-            else:
-                # Subsequent `yield` (None) flushes `set_props` without wiping out frame 1.
-                yield no_update if item is None else item
+                _check_children(node, matched, item)
+            yield item
     except Exception as exc:
         yield await render_error(tree, node, exc, matched.variables)
     finally:

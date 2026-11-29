@@ -36,6 +36,7 @@ class TransitionBase extends React.Component<Props> {
     private rootRef = React.createRef<HTMLDivElement>();
     private contentRef = React.createRef<HTMLDivElement>();
     private activeTransition: TransitionHandle | null = null;
+    private nestedSwapped = false;
 
     private getConfig = (): TransitionConfig => ({
         type: this.props.type ?? 'fade',
@@ -45,10 +46,20 @@ class TransitionBase extends React.Component<Props> {
         disabled: Boolean(this.props.disabled),
     });
 
+    private markNestedSwap = (): void => {
+        this.nestedSwapped = true;
+        Promise.resolve().then(() => {
+            this.nestedSwapped = false;
+        });
+    };
+
     private controller: TransitionController = {
         getConfig: this.getConfig,
-        beforeSwap: (root: HTMLElement, content: HTMLElement): TransitionSnapshot | null =>
-            captureTransitionSnapshot(root, content, this.getConfig()),
+        notifyNestedSwap: this.markNestedSwap,
+        beforeSwap: (root: HTMLElement, content: HTMLElement): TransitionSnapshot | null => {
+            this.markNestedSwap();
+            return captureTransitionSnapshot(root, content, this.getConfig());
+        },
         afterSwap: (
             root: HTMLElement,
             content: HTMLElement,
@@ -70,6 +81,7 @@ class TransitionBase extends React.Component<Props> {
 
     getSnapshotBeforeUpdate(prevProps: Props): TransitionSnapshot | null {
         if (prevProps.children === this.props.children) return null;
+        this.nestedSwapped = false;
         if (this.activeTransition) {
             this.activeTransition.cancel();
             this.activeTransition = null;
@@ -77,7 +89,7 @@ class TransitionBase extends React.Component<Props> {
         const root = this.rootRef.current;
         const content = this.contentRef.current;
         if (!root || !content) return null;
-        return this.controller.beforeSwap(root, content);
+        return captureTransitionSnapshot(root, content, this.getConfig());
     }
 
     componentDidUpdate(
@@ -85,11 +97,19 @@ class TransitionBase extends React.Component<Props> {
         _prevState: unknown,
         snapshot: TransitionSnapshot | null
     ): void {
+        const delegated = this.nestedSwapped;
+        this.nestedSwapped = false;
         if (prevProps.children === this.props.children || !snapshot) return;
+        if (delegated) {
+            if (snapshot.clone && snapshot.clone.parentNode) {
+                snapshot.clone.parentNode.removeChild(snapshot.clone);
+            }
+            return;
+        }
         const root = this.rootRef.current;
         const content = this.contentRef.current;
         if (!root || !content) return;
-        this.activeTransition = this.controller.afterSwap(root, content, snapshot);
+        this.activeTransition = runTransition(root, content, snapshot, this.getConfig());
     }
 
     render(): React.ReactNode {

@@ -82,6 +82,7 @@ class RouteContainerBase extends React.Component<InternalRouteContainerProps> {
     getSnapshotBeforeUpdate(prevProps: InternalRouteContainerProps): RouteContainerSnapshot | null {
         if (prevProps.children === this.props.children) return null;
 
+        this.props._transitionCtx?.notifyNestedSwap();
         this.cancelTransition();
 
         if (this.holding && this.overlay) {
@@ -402,7 +403,7 @@ class LazyContainerBase extends React.Component<InternalLazyContainerProps> {
             detail: { handled: false },
         });
         root.dispatchEvent(evt);
-        flushPendingMorph();
+        flushPendingMorph(root);
 
         // If an enclosing `keepMounted` container already held the previous view and handled the reveal,
         // skip a second skeleton transition underneath.

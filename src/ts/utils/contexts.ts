@@ -17,6 +17,8 @@ export interface MorphController {
 
 export interface TransitionController {
     getConfig(): TransitionConfig;
+    /** Mark that a nested route container is handling this commit so the outer wrapper does not double-animate. */
+    notifyNestedSwap(): void;
     /** Capture outgoing DOM (if needed by the transition mode) before DOM mutates. */
     beforeSwap(root: HTMLElement, content: HTMLElement): TransitionSnapshot | null;
     /** Animate incoming (and optionally outgoing) DOM after DOM mutates. */

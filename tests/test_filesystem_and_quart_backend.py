@@ -553,3 +553,176 @@ def test_is_root_param_under_page_less_prefix_folder(tmp_path: Path):
     tester = RouteTester.from_folder(pages)
     tester.assert_routes(old=None, new="/report/42", expected=["/", "report/[id]"])
     assert not tester.transition(None, "/report").plan.matched
+
+
+@pytest.mark.parametrize("prefix", ["/app", "/app/"])
+def test_route_url_strips_prefix_on_slash_boundary(prefix: str):
+    app = Dash(__name__, use_pages=False, requests_pathname_prefix=prefix)
+    router = DashRouter.from_spec({"orders": {}}, app=app)
+
+    assert router._route_url("/app", "") == "/"
+    assert router._route_url("/app/", "") == "/"
+    assert router._route_url("/app/orders", "?tab=open") == "/orders?tab=open"
+    assert router._route_url("/app/orders/", "") == "/orders"
+    assert router._route_url("/app//orders", "") == "/orders"
+    # `/app` must NOT strip `/application`.
+    assert router._route_url("/application", "") == "/application"
+
+
+def test_reload_and_rebind_do_not_reexecute_modules_or_duplicate_callbacks(tmp_path: Path):
+    import sys
+
+    pages = tmp_path / "pages"
+    _write(
+        pages / "page.py",
+        """
+        from dash import html
+
+        IMPORT_COUNT = []
+        IMPORT_COUNT.append(1)
+
+        def page(children=None, **_):
+            return html.Div([children, html.Div(id="cb-out")])
+        """,
+    )
+    _write(
+        pages / "home" / "page.py",
+        """
+        from dash import html
+
+        def page(**_):
+            return html.Div("Home", id="cb-in")
+        """,
+    )
+    _write(
+        pages / "home" / "callbacks.py",
+        """
+        from dash import Input, Output, callback
+
+        CB_EXECUTIONS = []
+        CB_EXECUTIONS.append(1)
+
+        @callback(Output("cb-out", "children"), Input("cb-in", "children"))
+        def _echo(val):
+            return val
+        """,
+    )
+
+    try:
+        quart_server = Quart(__name__)
+        app = Dash(__name__, server=cast(Any, quart_server), use_pages=False, suppress_callback_exceptions=True)
+        router = DashRouter(app, pages_folder=pages, generate_stubs=False)
+        app.layout = html.Div([RootContainer()])
+
+        root_mod = sys.modules["pages.page"]
+        cb_mod = sys.modules["pages.home.callbacks"]
+        assert len(root_mod.IMPORT_COUNT) == 1
+        assert len(cb_mod.CB_EXECUTIONS) == 1
+        initial_cb_count = len(app._callback_list)
+        initial_script_count = len(app._inline_scripts)
+
+        # Idempotent _bind on same instance does not duplicate callbacks or scripts.
+        router._bind(app)
+        assert len(app._callback_list) == initial_cb_count
+        assert len(app._inline_scripts) == initial_script_count
+
+        # reload() skips already-loaded modules (same file) and loads newly added routes.
+        _write(
+            pages / "about" / "page.py",
+            """
+            from dash import html
+
+            def page(**_):
+                return html.Div("About")
+            """,
+        )
+        router.reload()
+        assert len(root_mod.IMPORT_COUNT) == 1
+        assert len(cb_mod.CB_EXECUTIONS) == 1
+        assert "about" in router.tree.nodes
+
+        # A second DashRouter on the same app unregisters the first router's callbacks first.
+        router2 = DashRouter(app, pages_folder=pages, generate_stubs=False)
+        assert app.router is router2  # type: ignore[attr-defined]
+        assert len(app._callback_list) == initial_cb_count
+        assert len(app._inline_scripts) == initial_script_count
+        assert len(root_mod.IMPORT_COUNT) == 1
+        assert len(cb_mod.CB_EXECUTIONS) == 1
+
+        # Dash server setup succeeds with zero DuplicateCallback errors.
+        app._setup_server()
+        assert app.callback_map[_navigate_key(app)]["callback"].__wrapped__.__self__ is router2  # type: ignore[attr-defined]
+    finally:
+        for mod_name in [m for m in sys.modules if m == "pages" or m.startswith("pages.")]:
+            sys.modules.pop(mod_name, None)
+
+
+def test_sibling_literal_param_and_slot_folders_do_not_collide_in_sys_modules(tmp_path: Path):
+    import sys
+
+    pages = tmp_path / "pages"
+    _write(
+        pages / "users" / "page.py",
+        """
+        from dash import html
+
+        def page(children=None, id=None, **_):
+            return html.Div([children, id])
+        """,
+    )
+    _write(pages / "users" / "id" / "models.py", 'LABEL = "literal-id"\n')
+    _write(
+        pages / "users" / "id" / "page.py",
+        """
+        from dash import html
+        from .models import LABEL
+
+        def page(**_):
+            return html.Div(LABEL)
+        """,
+    )
+    _write(pages / "users" / "[id]" / "models.py", 'LABEL = "param-id"\n')
+    _write(
+        pages / "users" / "[id]" / "page.py",
+        """
+        from dash import html
+        from .models import LABEL
+
+        def page(id: str | None = None, **_):
+            return html.Div(f"{LABEL}:{id}")
+        """,
+    )
+    _write(pages / "users" / "(id)" / "models.py", 'LABEL = "slot-id"\n')
+    _write(
+        pages / "users" / "(id)" / "page.py",
+        """
+        from dash import html
+        from .models import LABEL
+
+        def page(**_):
+            return html.Div(LABEL)
+        """,
+    )
+
+    try:
+        tester = RouteTester.from_folder(pages)
+        lit = asyncio.run(tester.transition(None, "/users/id").render())
+        par = asyncio.run(tester.transition(None, "/users/42").render())
+        lit_str = str(lit)
+        par_str = str(par)
+        assert "literal-id" in lit_str
+        assert "slot-id" in lit_str
+        assert "param-id:42" in par_str
+        assert "slot-id" in par_str
+    finally:
+        for mod_name in [m for m in sys.modules if m == "pages" or m.startswith("pages.")]:
+            sys.modules.pop(mod_name, None)
+
+
+def test_router_callbacks_fire_when_app_sets_prevent_initial_callbacks():
+    app = Dash(__name__, use_pages=False, prevent_initial_callbacks=True)
+    DashRouter.from_spec({"orders": {}}, app=app)
+    nav_cb = next(cb for cb in app._callback_list if "dash-router-committed-store" in cb["output"])
+    lazy_cb = next(cb for cb in app._callback_list if "DASH-ROUTER-LAZY" in cb["output"])
+    assert nav_cb["prevent_initial_call"] is False
+    assert lazy_cb["prevent_initial_call"] is False
