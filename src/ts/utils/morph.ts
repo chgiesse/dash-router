@@ -75,8 +75,10 @@ interface MorphLook {
 interface MorphRecord {
     rect: DOMRect;
     look: MorphLook;
-    /** Copy of the element, used as ghost content when the target has not rendered its own yet. */
+    /** Element (or clean clone once detached/cached), cloned lazily by `makeLayer` only when a pair matches. */
     node: HTMLElement;
+    /** Optional `data-morph-alias` recorded on capture; materialized into `aliasLook` only if this key matches. */
+    alias?: string;
 }
 
 export interface MorphSnapshot {
@@ -87,6 +89,19 @@ export interface MorphSnapshot {
 const MAX_ALIAS_CACHE = 100;
 const aliasOf = new Map<string, string>();
 const aliasLook = new Map<string, MorphRecord>();
+
+function detachSnapshot(snapshot: MorphSnapshot): MorphSnapshot {
+    const records = new Map<string, MorphRecord>();
+    snapshot.records.forEach((record, key) => {
+        records.set(key, {
+            rect: record.rect,
+            look: record.look,
+            node: record.node.cloneNode(true) as HTMLElement,
+            alias: record.alias,
+        });
+    });
+    return { records };
+}
 
 function setBounded<K, V>(map: Map<K, V>, key: K, value: V): void {
     if (map.has(key)) map.delete(key);
@@ -127,9 +142,11 @@ function collectTargets(scope: ParentNode): Map<string, MorphTarget> {
     const counts = new Map<string, number>();
     const targets = new Map<string, MorphTarget>();
     const roots = scope.querySelectorAll<HTMLElement>('[data-morph]');
+    if (roots.length === 0) return targets;
+    const hasHiddenOverlay = scope.querySelector('[aria-hidden="true"]') !== null;
     for (let i = 0; i < roots.length; i++) {
         const root = roots[i];
-        if (root.closest('[aria-hidden="true"]')) continue;
+        if (hasHiddenOverlay && root.closest('[aria-hidden="true"]')) continue;
         const key = root.getAttribute('data-morph');
         if (!key) continue;
         const count = (counts.get(key) || 0) + 1;
@@ -145,8 +162,7 @@ function collectTargets(scope: ParentNode): Map<string, MorphTarget> {
     return targets;
 }
 
-function isVisible(rect: DOMRect, el?: HTMLElement): boolean {
-    if (el && getComputedStyle(el).visibility === 'hidden') return false;
+function isInViewport(rect: DOMRect): boolean {
     return (
         rect.width > 0 &&
         rect.height > 0 &&
@@ -157,8 +173,7 @@ function isVisible(rect: DOMRect, el?: HTMLElement): boolean {
     );
 }
 
-function readLook(el: HTMLElement): MorphLook {
-    const cs = getComputedStyle(el);
+function readLookFromStyle(cs: CSSStyleDeclaration): MorphLook {
     return {
         background: cs.backgroundColor,
         border: cs.borderTopColor,
@@ -171,6 +186,12 @@ function readLook(el: HTMLElement): MorphLook {
     };
 }
 
+function readVisibleLook(el: HTMLElement): MorphLook | null {
+    const cs = getComputedStyle(el);
+    if (cs.visibility === 'hidden') return null;
+    return readLookFromStyle(cs);
+}
+
 /** True if the element already shows something (an svg, an image, a masked icon or a drawn check). */
 function hasRenderedContent(el: HTMLElement): boolean {
     return el.querySelector('svg, img, [style*="mask-image"], .report-step-check') !== null;
@@ -178,17 +199,18 @@ function hasRenderedContent(el: HTMLElement): boolean {
 
 export function captureMorphs(scope: HTMLElement | null): MorphSnapshot | undefined {
     if (!scope || prefersReducedMotion()) return undefined;
+    const targets = collectTargets(scope);
+    if (targets.size === 0) return undefined;
     const records = new Map<string, MorphRecord>();
-    collectTargets(scope).forEach(({ root, el }, key) => {
+    targets.forEach(({ root, el }, key) => {
+        // Check geometry before getComputedStyle so off-screen rows skip style resolution completely.
         const rect = el.getBoundingClientRect();
-        if (!isVisible(rect, el)) return;
-        const record: MorphRecord = { rect, look: readLook(el), node: el.cloneNode(true) as HTMLElement };
-        const alias = root.getAttribute('data-morph-alias');
-        if (alias) {
-            setBounded(aliasOf, key, alias);
-            setBounded(aliasLook, alias, record);
-        }
-        records.set(key, record);
+        if (!isInViewport(rect)) return;
+        const look = readVisibleLook(el);
+        if (!look) return;
+        const alias = root.getAttribute('data-morph-alias') || undefined;
+        // Defer cloneNode(true) until a morph pair actually matches (or enters pending for a lazy view).
+        records.set(key, { rect, look, node: el, alias });
     });
     return records.size > 0 ? { records } : undefined;
 }
@@ -390,6 +412,7 @@ export function runMorph(
     interface Flight {
         pair: Pair;
         rect: DOMRect;
+        endLook: MorphLook;
         dx: number;
         dy: number;
         sx: number;
@@ -398,14 +421,25 @@ export function runMorph(
     const flights: Flight[] = [];
     pairs.forEach((pair) => {
         const rect = pair.el.getBoundingClientRect();
-        if (!isVisible(rect, pair.el) || typeof pair.el.animate !== 'function') return;
+        if (!isInViewport(rect) || typeof pair.el.animate !== 'function') return;
+        const targetLook = readVisibleLook(pair.el);
+        if (!targetLook) return;
         const from = pair.record.rect;
         const dx = from.left + from.width / 2 - (rect.left + rect.width / 2);
         const dy = from.top + from.height / 2 - (rect.top + rect.height / 2);
         const sx = from.width / rect.width;
         const sy = from.height / rect.height;
         if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(sx - 1) < 0.01) return;
-        flights.push({ pair, rect, dx, dy, sx, sy });
+        // Materialize alias cache only for matched pairs so non-matched rows never clone or retain DOM.
+        if (pair.record.alias) {
+            setBounded(aliasOf, pair.key, pair.record.alias);
+            setBounded(aliasLook, pair.record.alias, {
+                rect: pair.record.rect,
+                look: pair.record.look,
+                node: pair.record.node.cloneNode(true) as HTMLElement,
+            });
+        }
+        flights.push({ pair, rect, endLook: pair.standIn ? pair.standIn.look : targetLook, dx, dy, sx, sy });
     });
 
     // One duration for the whole group, so the shared elements move as one; longer trips take a little longer.
@@ -421,9 +455,8 @@ export function runMorph(
             : STAGGER_MS;
 
     const flyingKeys = new Set<string>();
-    flights.forEach(({ pair: { key, record, el, standIn }, rect, dx, dy, sx, sy }, index) => {
+    flights.forEach(({ pair: { key, record, el, standIn }, rect, endLook, dx, dy, sx, sy }, index) => {
         // On a stand-in the ghost ends in the remembered look of the real element (and shows its content).
-        const endLook = standIn ? standIn.look : readLook(el);
         const endNode = standIn ? standIn.node : el;
         const source = hasRenderedContent(endNode) || !hasRenderedContent(record.node) ? endNode : record.node;
         const fromLayer = makeLayer(record.node, record.look);
@@ -517,14 +550,17 @@ function clearPending(): void {
     pending = null;
 }
 
-/** Run now if the targets (or their stand-ins) are rendered, otherwise wait for them (`flushPendingMorph`). */
+/** Run now if the targets (or their stand-ins) are rendered, otherwise wait only if a lazy boundary is pending. */
 export function startMorph(snapshot: MorphSnapshot, scope: ParentNode, options?: MorphOptions): void {
     clearPending();
     if (runMorph(snapshot, scope, options)) return;
+    // If nothing matched and there is no unresolved LazyContainer in scope, nothing can arrive later — drop immediately.
+    if (scope.querySelector('[data-route]:not([data-lazy-resolved="true"])') === null) return;
+    const detached = detachSnapshot(snapshot);
     const timer = setTimeout(() => {
         pending = null;
     }, PENDING_MS);
-    pending = { snapshot, options, expiresAt: Date.now() + PENDING_MS, timer };
+    pending = { snapshot: detached, options, expiresAt: Date.now() + PENDING_MS, timer };
 }
 
 /** Called whenever routed content lands (lazy boundary resolved). */
