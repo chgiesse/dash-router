@@ -46,6 +46,7 @@ Define `config = RouteConfig(...)` in a `page.py`. Every field is stored on the 
 | --- | --- | --- |
 | `default_child` | `str \| None` | Child folder rendered when the URL stops at this node ([details](routing.md#when-the-url-stops-at-a-parent)). |
 | `is_static` | `bool` | Render without the shell ([details](routing.md#standalone-pages-is_statictrue)). |
+| `morph` | `bool` | Run shared-element morphs in this node's `children` container when its child route changes ([details](transitions.md#choosing-which-container-morphs)). Default `False`. |
 | `title` | `str \| Callable \| None` | Document title, a string or a function of the route variables ([details](navigation.md#page-titles)). |
 | `default` | layout | Inline `default.py`. |
 | `loading` | layout | Inline `loading.py`. |
@@ -79,12 +80,14 @@ Defining both the role name and `layout` in the same file raises `RouteConfigCon
 
 ## Containers
 
+`ChildContainer`, `SlotContainer`, and `LazyContainer` are custom Dash React components bundled in `dash_router` (rather than plain `html.Div`s) so they can hold previous content during lazy reloads and coordinate shared-element morphs across route changes.
+
 | Class | Passed to layouts as | Notes |
 | --- | --- | --- |
-| `RootContainer(initial_children=None)` | — | Put once in `app.layout`. `RootContainer.ids` holds the ids of the location (`location`), the page container (`container`), the wrapper (`wrapper`) and the committed URL store (`committed_store`). |
-| `ChildContainer(layout=None, parent_id="/", active=None, base=None)` | `children` | `.props.active` is the active child's URL segment. `.props.base` is the browser path of the parent, for example `/orders/1003`. Id: `ChildContainer.ids.container(parent_node_id)`. |
-| `SlotContainer(layout=None, parent_id="/", slot_name="")` | the slot's name | Id: `SlotContainer.ids.container(parent_node_id, slot_name)`. |
-| `LazyContainer(layout=None, lazy_key="", *, route=None)` | — | Holds a deferred subtree (a `loading.py` boundary or a generator layout) during navigation. `layout` is its skeleton (or `None`). `route` is the `data-route` payload `{node_id, url, extra?}` that its stream loads. The router creates these. |
+| `RootContainer(initial_children=None, *, morph=False)` | — | Put once in `app.layout`. `morph=True` runs shared-element morphs when the top-level page (or an `is_root=True` route) changes. `RootContainer.ids` holds the ids of the location (`location`), the page container (`container`, a `ChildContainer`), the wrapper (`wrapper`) and the committed URL store (`committed_store`). |
+| `ChildContainer(layout=None, parent_id="/", active=None, base=None, morph=False)` | `children` | `.props.active` is the active child's URL segment. `.props.base` is the browser path of the parent, for example `/orders/1003`. Holds previous child DOM during lazy loads. `morph=True` (set by the router from `RouteConfig(morph=True)`) runs shared-element morphs. Id: `ChildContainer.ids.container(parent_node_id)`. |
+| `SlotContainer(layout=None, parent_id="/", slot_name="")` | the slot's name | Holds previous slot DOM while a lazy reload resolves (without running morphs). Id: `SlotContainer.ids.container(parent_node_id, slot_name)`. |
+| `LazyContainer(layout=None, lazy_key="", *, route=None)` | — | Holds a deferred subtree (a `loading.py` boundary or a generator layout) during navigation, signals `dash-router:lazy-ready` when resolved, and flushes pending morphs. `layout` is its skeleton (or `None`). `route` is the `data-route` payload `{node_id, url, extra?}` that its stream loads. The router creates these. |
 
 ## Components
 
@@ -96,6 +99,14 @@ Dash components that sync the page with the URL. They run in the browser, withou
 | `UrlSegment` | `UrlSegment(component, container=None, *, base=None, prop="value", default=None, history="push", keep_query=True)` | Syncs one prop of `component` (`value` of a tab bar) with the URL path segment after `base`. `container` is the layout's `ChildContainer`: its `props.base` and `props.active` are used unless `base=` is given. Choosing a value pushes `{base}/{value}`, the `default` value writes `base`. Back and forward update the prop ([details](navigation.md#tabs-in-the-url-urlsegment)). |
 | `UrlParam` | `UrlParam(component, param, *, clear=None, prop="value", format="auto", default=..., history="push", debounce=0, two_way=False, group=None, commit_on=None, set_params=None)` | Syncs one prop of `component` with the query parameter `param`. |
 | `UrlCommit` | `UrlCommit(component, group=None, *, prop="n_clicks", clear=None, set_params=None, history="push")` | Writes the values of a `group` of `UrlParam`s (or fixed `set_params`) when its child's `prop` changes. |
+
+## Shared-element morphs
+
+| Name | Signature | Meaning |
+| --- | --- | --- |
+| `morph` | `morph(*parts, child=None, alias=None)` | Returns `data-morph*` props to unpack onto a component for a one-off shared-element morph ([details](transitions.md#shared-element-morphs-morph)). |
+| `morph.group` | `morph.group(prefix=None) -> MorphGroup` | Creates a scoped `MorphGroup` (derives a deterministic prefix automatically when `prefix` is omitted). |
+| `MorphGroup` | `group(*parts, child=None, alias=None)` / `group.alias(*parts, child=None)` | Builds non-colliding `data-morph` / `data-morph-alias` props for real components and `loading.py` skeletons. |
 
 ## Navigation
 

@@ -19,3 +19,8 @@ export interface DashBaseProps {
         component_name: string;
     };
 }
+
+export interface DashContainerProps extends Omit<DashBaseProps, 'id'> {
+    /** Unique ID (string or pattern-matching dict) to identify this container in Dash callbacks. */
+    id?: string | Record<string, any>;
+}

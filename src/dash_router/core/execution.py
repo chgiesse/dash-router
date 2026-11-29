@@ -92,10 +92,11 @@ class _Renderer:
         base = self.base_href(matched)
 
         async def child() -> ChildContainer:
+            morph = node.config.morph
             if matched.child is None:
-                return ChildContainer(None, node.node_id, base=base)
+                return ChildContainer(None, node.node_id, base=base, morph=morph)
             content = await self.render(matched.child)
-            return ChildContainer(content, node.node_id, matched.child.active_segment, base=base)
+            return ChildContainer(content, node.node_id, matched.child.active_segment, base=base, morph=morph)
 
         async def slot(name: str, sub: MatchedNode) -> SlotContainer:
             return SlotContainer(await self.render(sub), node.node_id, name)
@@ -111,9 +112,7 @@ class _Renderer:
         key = f"{node.node_id}@{self.nav_seq}"
         skeleton: ComponentTree = None
         if node.loading_layout is not None:
-            skeleton = await _invoke_or_error(
-                self.tree, node, node.loading_layout, node.loading_sig, matched.variables
-            )
+            skeleton = await _invoke_or_error(self.tree, node, node.loading_layout, node.loading_sig, matched.variables)
         route_payload: dict[str, Any] = {"node_id": node.node_id, "url": self.url}
         if self.extra_inputs:
             declared = _subtree_declared_inputs(self.tree, matched)
@@ -204,7 +203,9 @@ def _check_children(node: RouteNode, matched: MatchedNode, output: ComponentTree
     )
 
 
-async def _invoke_layout(tree: RouteTree, node: RouteNode, matched: MatchedNode, injected: dict[str, Any]) -> ComponentTree:
+async def _invoke_layout(
+    tree: RouteTree, node: RouteNode, matched: MatchedNode, injected: dict[str, Any]
+) -> ComponentTree:
     try:
         output = await invoke(node.layout, node.layout_sig, raw_vars=matched.variables, injected=injected)
     except Exception as exc:
@@ -213,7 +214,9 @@ async def _invoke_layout(tree: RouteTree, node: RouteNode, matched: MatchedNode,
     return output
 
 
-async def render_error(tree: RouteTree, node: RouteNode, error: BaseException, variables: dict[str, Any]) -> ComponentTree:
+async def render_error(
+    tree: RouteTree, node: RouteNode, error: BaseException, variables: dict[str, Any]
+) -> ComponentTree:
     err_layout = node.error_layout or tree.default_error_layout
     if err_layout is not None:
         sig = node.error_sig if node.error_layout is not None else tree.default_error_sig

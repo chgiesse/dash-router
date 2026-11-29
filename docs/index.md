@@ -19,6 +19,7 @@ It is built on Dash's own backend wrapper (`app.backend`) and runs on Quart or F
 | Typed query parameters | Layout arguments read the query string, with type coercion, Enums and Pydantic models. | [Query parameters](query-params.md) |
 | Fine-grained updates | A query change re-renders only the nodes that declare that parameter. | [Query parameters](query-params.md#subscriptions-who-re-renders) |
 | Navigation helpers | `Link`, `navigate`, `url_for` and `Url`. `Link` navigates in-page and marks the active link. | [Navigation](navigation.md) |
+| Shared-element morphs | `morph` and `morph.group()` animate matching elements across route transitions and `loading.py` skeletons. | [Transitions and streaming](transitions.md#shared-element-morphs-morph) |
 | Query state without callbacks | `UrlParam` and `UrlCommit` sync a control with a query parameter, in the browser. | [Query parameters](query-params.md#urlparam-and-urlcommit) |
 | Page titles | `title` in `RouteConfig`, set from the server together with the navigation. | [Navigation](navigation.md#page-titles) |
 | Route tests | Test `(old_url, new_url) -> rendered segments` without a server or browser. | [Testing routes](testing.md) |
@@ -97,7 +98,7 @@ Any other `.py` file in a route folder (for example `models.py`) is not a route,
 ## Words used in these docs
 
 - **Node**: one route folder (with `page.py`, or a slot with only `default.py` / sub-routes). Its id is its path relative to `pages/`, for example `orders/[order_id]` or `overview/(kpis)`.
-- **Container**: the `html.Div` the router passes into a layout (`children`, or one per slot). The router patches containers in place on later navigations.
+- **Container**: the React container component the router passes into a layout (`ChildContainer` for `children`, `SlotContainer` per slot). They stay mounted and are patched in place on later navigations, holding previous DOM during lazy loads and coordinating shared-element morphs on `ChildContainer`. (`RootContainer`'s inner page slot is also a `ChildContainer`.)
 - **Transition**: one navigation from an old URL to a new URL. The router compares what both URLs match and patches only the containers whose content changed.
 - **Frame**: one batch of container updates sent to the browser. A navigation sends its response (the patched containers) at once, and each lazy boundary or generator layout then sends its own frames as it finishes.
 

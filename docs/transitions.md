@@ -46,9 +46,17 @@ Streaming `LazyContainer`s require the Risk Shield patched `dash-renderer` (`pac
 
 The browser does not route. Every change of the router's location, including one that only touches a slot, goes to the server, and the server decides what renders. The browser has no copy of the route tree and no skeletons of its own.
 
-A loading state therefore appears after one roundtrip: the skeleton of a lazy boundary is part of the navigation response. Every `loading.py` boundary shows its skeleton first, even when its data is already cached. A node that has no `loading.py` and is not a generator shows nothing new until its endpoint is done, because it is part of the response ([Without `loading.py`](data-loading.md#loadingpy-skeletons-and-lazy-boundaries)).
+A loading state therefore appears after one roundtrip: the skeleton of a lazy boundary is part of the navigation response. On the server, every `loading.py` boundary renders a `LazyContainer` with its skeleton first, even when its data is already cached. A node that has no `loading.py` and is not a generator shows nothing new until its endpoint is done, because it is part of the response ([Without `loading.py`](data-loading.md#loadingpy-skeletons-and-lazy-boundaries)).
 
 The server also decides the rules that need the full route, such as typed query defaults, the `default.py` of an unmatched slot and skeletons that take arguments.
+
+### Initial skeleton vs. holding previous content
+
+Even though the server always sends a `LazyContainer` with the `loading.py` skeleton first, what the user sees on screen depends on whether the enclosing `ChildContainer` or `SlotContainer` already has visible content:
+
+- **Empty or newly mounted container (first load, or navigating back into a freshly mounted route):** there is nothing previous to hold, so the `loading.py` skeleton appears immediately until `LazyContainer` finishes loading the real content.
+- **Container that already has content (e.g., paginating or filtering inside a slot):** the container keeps a snapshot of the previous DOM on top (dimming it to `0.55` after `400ms` if the load takes a while) and hides the incoming `LazyContainer` (`visibility: hidden`) underneath. When `LazyContainer` resolves, it emits `dash-router:lazy-ready`, the container removes the held snapshot and reveals the new content directly — avoiding a skeleton flash on updates.
+- **Replacing a still-pending skeleton:** if the previous child was itself an unresolved `LazyContainer`, the container does not hold it and shows the next skeleton right away.
 
 ## Superseded navigations
 
@@ -64,3 +72,98 @@ Example: on `/overview`, the Activity slot takes 3.5 s and the live feed streams
 
 - Each card in the showcase shows a `rendered HH:MM:SS.mmm` badge. If the badge did not change after a navigation, that node was not re-rendered.
 - `router.plan(old, new).segments` lists the nodes a transition renders, and `.targets` lists the patched containers. Nodes in `empty` mode are patched but not listed in `segments`.
+
+## Shared-element morphs (`morph`)
+
+When a morph-enabled `ChildContainer` swaps one view for another, elements that represent the same thing in both views can fly smoothly from their old position and style to their new one — without the View Transitions API.
+
+### Choosing which container morphs
+
+Morphs are **off by default**. Containers that are not enabled never measure or clone anything, so they add no work and no memory. Turn it on only for the container whose child swap should animate:
+
+```python
+# The top-level page container (also hosts `is_root=True` routes):
+app.layout = html.Div([RootContainer(morph=True)])
+
+# Or a nested layout's `children` container, in that route's page.py:
+config = RouteConfig(morph=True)
+```
+
+Pick the innermost container where both views live. For example, if a list page and its `is_root=True` detail page swap in the root container, enable `RootContainer(morph=True)` and nothing else.
+
+`ChildContainer`, `SlotContainer`, and `LazyContainer` are custom Dash React components bundled in `dash_router`:
+- `ChildContainer` holds outgoing child DOM while a lazy child loads and, when enabled, runs shared-element morphs across route changes.
+- `SlotContainer` holds previous slot content on screen while a lazy slot reloads (for example pagination or query filtering), without morphing elements inside the slot.
+- `LazyContainer` notifies its enclosing container when its `loading.py` skeleton resolves and triggers any pending morphs.
+
+### Tagging elements in Python
+
+Pass `**morph(...)` or a scoped `morph.group()` into any Dash or Mantine component:
+
+```python
+from dash_router import morph
+
+# One-off shared element across two routes:
+dmc.Badge("Report", **morph("report-mode", party_id))
+```
+
+When a component is shared across routes (for example a row item in a list and the header on its detail page), create a group once with `morph.group()`:
+
+```python
+from dash_router import morph
+
+# Automatically prefixes keys using the caller's module and line number:
+step_morph = morph.group()
+
+# In the list row (with an alias for loading.py) and on the detail page (row=None):
+dmc.StepperStep(
+    ...,
+    **step_morph(
+        party_id,
+        name,
+        child=".mantine-Stepper-stepIcon",
+        alias=(row, name) if row is not None else None,
+    ),
+)
+
+# In loading.py, when the skeleton only knows the row index:
+dmc.StepperStep(
+    ...,
+    **step_morph.alias(row, name, child=".mantine-Stepper-stepIcon"),
+)
+```
+
+If two separate modules do not share the same `MorphGroup` instance, pass an explicit name: `morph.group("risk-step")`.
+
+| Parameter / method | Meaning |
+| --- | --- |
+| `morph(*parts, child=None, alias=None)` | Returns `{"data-morph": ..., ...}` for a one-off shared element. |
+| `morph.group(prefix=None)` | Returns a `MorphGroup`. Omit `prefix` to derive one automatically from the caller's module and line number. |
+| `group(*parts, child=None, alias=None)` | Tags a real element (`data-morph`), optional inner selector (`data-morph-child`), and optional skeleton stand-in (`data-morph-alias`). |
+| `group.alias(*parts, child=None)` | Tags a `loading.py` skeleton stand-in matching the `alias=` passed on the real element. |
+
+### How `loading.py` stand-ins work
+
+1. Leaving a list row remembers the element's `alias` key and visual style.
+2. Navigating back renders `loading.py` immediately, so the flying ghost lands on the matching `group.alias(...)` skeleton element right away and stays parked there.
+3. Once the real rows finish streaming in, the parked ghost cross-fades out (`120ms`) over the real element underneath.
+
+### Motion path
+
+The motion is deliberately quiet, so it suits data-heavy business apps: flights take `220–340ms` (longer trips slightly longer), use the standard easing `cubic-bezier(0.4, 0, 0.2, 1)`, and grouped elements are staggered by only `10ms`. Ghosts follow a slight arc (a quadratic Bézier bowing sideways by 8% of the distance, capped at `32px`) rather than a mechanical straight line. The bow flips with the direction of travel, so navigating back retraces the same arc, and very short moves stay straight.
+
+### Coordinating surrounding CSS
+
+While a morph is in flight, the router sets `data-morphing="true"` on `<html>` (and skips morphs automatically when `prefers-reduced-motion: reduce` is enabled). You can animate non-morphed elements alongside the flight:
+
+```css
+[data-morphing="true"] .detail-body {
+  animation: detail-rise 220ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+```
+
+> **Rule of thumb:**
+> - Each `data-morph` key must appear **once** in the visible view. Duplicate keys are ignored so an element never flies to the wrong copy.
+> - **Tag small elements, not large layouts:** `morph` clones the measured element (`el.cloneNode(true)`) into a GPU-composited layer. Always target small leaf elements (icons, badges, avatars, titles) — use `child=` when the outer component is larger (such as `child=".mantine-Stepper-stepIcon"`). Avoid placing `data-morph` on entire tables, grids, or chart containers.
+> - **Large `children` layouts:** `ChildContainer` only clones the outgoing DOM when holding it over an incoming `LazyContainer` (`loading.py`); normal non-lazy navigations skip cloning completely. Containers without `morph=True` never capture morph elements. Alias caches are bounded (`100` entries) and offscreen elements are skipped.
+> - **Measuring memory:** element handles held by automation tools (Playwright `locator(...)`, DevTools `$0`) keep detached DOM alive and look like a leak. Measure with DOM-only clicks (`page.evaluate(() => el.click())`) and a forced GC (`HeapProfiler.collectGarbage`) before reading `Memory.getDOMCounters`.

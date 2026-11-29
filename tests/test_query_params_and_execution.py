@@ -413,6 +413,12 @@ def test_streaming_navigation_updates_children_and_discovers_regular_and_no_outp
     window.dash_html_components = {{
       Div: ({{ children, id }}) => React.createElement("div", {{ id: typeof id === "string" ? id : JSON.stringify(id) }}, children),
     }};
+    const containerDiv = ({{ children, id }}) => React.createElement("div", {{ id: typeof id === "string" ? id : JSON.stringify(id) }}, children);
+    window.dash_router = {{
+      ChildContainer: containerDiv,
+      SlotContainer: containerDiv,
+      LazyContainer: containerDiv,
+    }};
     window.dash_core_components = {{ Location: () => null, Store: () => null }};
 
     global.fetch = async (_url, init) => {{
@@ -453,7 +459,7 @@ def test_streaming_navigation_updates_children_and_discovers_regular_and_no_outp
         props_check: false,
         suppress_callback_exceptions: true,
         update_title: null,
-        children_props: {{ dash_html_components: {{}}, dash_core_components: {{}} }},
+        children_props: {{ dash_html_components: {{}}, dash_core_components: {{}}, dash_router: {{}} }},
         fetch: {{ headers: {{}} }},
       }};
       store.dispatch(setConfig(cfg));
@@ -475,8 +481,8 @@ def test_streaming_navigation_updates_children_and_discovers_regular_and_no_outp
       // Simulate React's first render of LazyContainer when the lazy response already updated Redux (`h > 0`)
       // while the parent still passes the stale skeleton as `_passedComponent`.
       const stalePassed = {{
-        type: "Div",
-        namespace: "dash_html_components",
+        type: "LazyContainer",
+        namespace: "dash_router",
         props: {{ id: lazyId, children: "STALE_SKELETON" }},
       }};
       const markup = renderToStaticMarkup(
@@ -937,7 +943,7 @@ def test_history_guard_resumes_push_after_failed_or_settled_navigation():
     const Module = require("module");
     const origLoad = Module._load;
     Module._load = function(request, parent, isMain) {{
-      if (request === "react") return {{}};
+      if (request === "react") return {{ Component: class {{}}, memo: (c) => c }};
       return origLoad.call(this, request, parent, isMain);
     }};
     require({json.dumps(str(bundle_path))});

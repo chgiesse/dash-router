@@ -518,3 +518,118 @@ def test_literal_prefix_falls_back_to_dynamic_sibling():
         expected=["x", "x/[id]", "x/[id]/edit"],
     )
     assert res_num_edit.plan.node_vars["x/[id]/edit"]["id"] == "5"
+
+
+def test_is_root_child_breaks_out_of_ancestor_shells_and_keeps_subroutes():
+    import pytest
+
+    from dash_router import RouteTree
+    from dash_router.errors import RouteTreeValidationError
+
+    tester = RouteTester.from_spec(
+        {
+            "/": {"accepts_children": True},
+            "risk-management": {
+                "report-runner": {
+                    "(table)": {"inputs": ["page"]},
+                    "settings": {},
+                    "[party_id]": {
+                        "is_root": True,
+                        "default_child": "fetch-data",
+                        "(stepper)": {},
+                        "fetch-data": {"loading": True},
+                        "risk-bearing-capacity": {},
+                    },
+                },
+            },
+            "admin": {
+                "[section]": {},
+                "login": {"is_root": True},
+            },
+            "docs": {
+                "[__rest]": {"is_root": True},
+            },
+        }
+    )
+
+    # Normal route stays inside `/` -> `risk-management` -> `report-runner`
+    res_overview = tester.assert_routes(
+        old=None,
+        new="/risk-management/report-runner",
+        expected=[
+            "/",
+            "risk-management",
+            "risk-management/report-runner",
+            "risk-management/report-runner/(table)",
+        ],
+    )
+    assert res_overview.targets == [RootContainer.ids.container]
+
+    # Navigating into `is_root=True` `[party_id]` keeps the `/` shell and swaps its ChildContainer,
+    # skipping `risk-management` and `report-runner`
+    res_party = tester.assert_routes(
+        old="/risk-management/report-runner",
+        new="/risk-management/report-runner/42",
+        expected=[
+            "risk-management/report-runner/[party_id]",
+            "risk-management/report-runner/[party_id]/fetch-data",
+            "risk-management/report-runner/[party_id]/(stepper)",
+        ],
+        expected_vars={"risk-management/report-runner/[party_id]": {"party_id": "42"}},
+    )
+    assert res_party.targets == [ChildContainer.ids.container("/")]
+
+    # Initial load renders the `/` shell directly around `[party_id]`
+    tester.assert_routes(
+        old=None,
+        new="/risk-management/report-runner/42/fetch-data",
+        expected=[
+            "/",
+            "risk-management/report-runner/[party_id]",
+            "risk-management/report-runner/[party_id]/fetch-data",
+            "risk-management/report-runner/[party_id]/(stepper)",
+        ],
+    )
+
+    # Navigating between child routes of `is_root=True` `[party_id]` patches only its ChildContainer
+    res_step = tester.assert_routes(
+        old="/risk-management/report-runner/42/fetch-data",
+        new="/risk-management/report-runner/42/risk-bearing-capacity",
+        expected=["risk-management/report-runner/[party_id]/risk-bearing-capacity"],
+    )
+    assert res_step.targets == [ChildContainer.ids.container("risk-management/report-runner/[party_id]")]
+
+    # Literal sibling beats `[party_id]` (`is_root=True`), while literal `is_root=True` beats `[section]`
+    tester.assert_routes(
+        old=None,
+        new="/risk-management/report-runner/settings",
+        expected=[
+            "/",
+            "risk-management",
+            "risk-management/report-runner",
+            "risk-management/report-runner/settings",
+            "risk-management/report-runner/(table)",
+        ],
+    )
+    res_login = tester.assert_routes(old="/", new="/admin/login", expected=["admin/login"])
+    assert res_login.targets == [ChildContainer.ids.container("/")]
+
+    # Catch-all `is_root=True` requires non-empty remaining segments (`/docs` does not match it)
+    tester.assert_routes(old=None, new="/docs", expected=["/", "docs"])
+    res_docs = tester.assert_routes(
+        old="/docs",
+        new="/docs/guides/getting-started",
+        expected=["docs/[__rest]"],
+        expected_vars={"docs/[__rest]": {"rest": ["guides", "getting-started"]}},
+    )
+    assert res_docs.targets == [ChildContainer.ids.container("/")]
+
+    # Validation errors
+    with pytest.raises(RouteTreeValidationError, match="is_root=True.*is_static=True"):
+        RouteTree.from_spec({"bad": {"is_root": True, "is_static": True}})
+    with pytest.raises(RouteTreeValidationError, match="inside a slot"):
+        RouteTree.from_spec({"orders": {"(panel)": {"is_root": True}}})
+    with pytest.raises(RouteTreeValidationError, match="inside a slot"):
+        RouteTree.from_spec({"orders": {"(panel)": {"sub": {"is_root": True}}}})
+    with pytest.raises(RouteTreeValidationError, match="is_root=True.*default_child"):
+        RouteTree.from_spec({"orders": {"default_child": "detail", "detail": {"is_root": True}}})

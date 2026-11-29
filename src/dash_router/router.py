@@ -145,6 +145,7 @@ class DashRouter:
             Output({"type": CONTAINER_TYPE, "index": ALL}, "children"),
             Output(RootContainer.ids.committed_store, "data"),
             inputs=inputs,
+            prevent_initial_call=False,
             hidden=True,
         )(self._navigate)
         app.callback(
@@ -152,6 +153,7 @@ class DashRouter:
             Input({"type": LAZY_TYPE, "index": MATCH}, "data-route"),
             State({"type": LAZY_TYPE, "index": MATCH}, "id"),
             stream=True,
+            prevent_initial_call=False,
             hidden=True,
         )(self._load_lazy)
 
@@ -164,9 +166,7 @@ class DashRouter:
             raise PreventUpdate
 
         raw_specs = callback_context.outputs_grouping[0]
-        container_specs: list[dict[str, Any]] = (
-            [raw_specs] if isinstance(raw_specs, dict) else list(raw_specs or [])
-        )
+        container_specs: list[dict[str, Any]] = [raw_specs] if isinstance(raw_specs, dict) else list(raw_specs or [])
         existing_keys = {container_key(spec["id"]) for spec in container_specs}
 
         plan = self.plan(committed.get("url"), url, extra or None, committed.get("extra"))
@@ -192,9 +192,7 @@ class DashRouter:
             committed_data["title"] = title
         return containers_out, committed_data
 
-    async def _load_lazy(
-        self, route_json: str | None, component_id: dict[str, Any] | None
-    ) -> AsyncIterator[Any]:
+    async def _load_lazy(self, route_json: str | None, component_id: dict[str, Any] | None) -> AsyncIterator[Any]:
         if not route_json:
             return
         payload = json.loads(route_json)

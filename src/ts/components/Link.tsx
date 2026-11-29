@@ -1,5 +1,5 @@
 import { DashBaseProps } from 'props/dash';
-import React, { useSyncExternalStore } from 'react';
+import React, { useMemo, useSyncExternalStore } from 'react';
 import { pushUrl, subscribeUrl } from '../utils/urlState';
 
 interface Props extends DashBaseProps {
@@ -29,7 +29,7 @@ const isActive = (target: string, current: string, match: 'exact' | 'prefix') =>
 };
 
 /** Navigation link that updates the URL in-page (no reload) and marks itself active */
-const Link = ({
+const Link = React.memo(({
     id,
     children,
     href,
@@ -40,8 +40,13 @@ const Link = ({
     className,
     style,
 }: Props) => {
-    const location = useSyncExternalStore(subscribeUrl, () => window.location.href);
-    const active = isActive(new URL(href, location).pathname, window.location.pathname, match);
+    const targetPath = useMemo(() => new URL(href, window.location.origin).pathname, [href]);
+    // Subscribe to the boolean `active` rather than the full URL string so links whose active state
+    // stays unchanged (e.g. table row links when leaving a page) do not re-render on navigation.
+    const active = useSyncExternalStore(
+        subscribeUrl,
+        () => isActive(targetPath, window.location.pathname, match)
+    );
 
     const onClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
         if (e.defaultPrevented || e.button !== 0) return;
@@ -68,6 +73,6 @@ const Link = ({
             {children}
         </a>
     );
-};
+});
 
 export default Link;

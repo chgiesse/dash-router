@@ -509,3 +509,47 @@ def test_endless_lazy_stream_closes_its_generator_when_the_client_disconnects():
         await asyncio.wait_for(closed.wait(), 2)
 
     asyncio.run(_run())
+
+
+def test_router_callbacks_ignore_app_prevent_initial_callbacks():
+    """`_navigate` and `_load_lazy` must still fire on mount when the app sets `prevent_initial_callbacks=True`."""
+    quart_server = Quart(__name__)
+    app = Dash(
+        __name__,
+        server=cast(Any, quart_server),
+        use_pages=False,
+        suppress_callback_exceptions=True,
+        prevent_initial_callbacks=True,
+    )
+    DashRouter.from_spec({"slow": {"loading": True, "layout": html.Div("ready")}}, app=app)
+    app.layout = html.Div([RootContainer()])
+
+    async def _run() -> None:
+        resp = await quart_server.test_client().get("/_dash-dependencies")
+        assert resp.status_code == 200
+        deps = json.loads(await resp.get_data(as_text=True))
+        router_deps = [d for d in deps if "DASH-ROUTER" in str(d.get("output"))]
+        assert len(router_deps) == 2
+        assert all(d.get("prevent_initial_call") is False for d in router_deps)
+
+    asyncio.run(_run())
+
+
+def test_is_root_param_under_page_less_prefix_folder(tmp_path: Path):
+    pages = tmp_path / "pages"
+    _write(pages / "page.py", "def layout(children=None):\n    return children\n")
+    _write(
+        pages / "report" / "[id]" / "page.py",
+        """
+        from dash import html
+        from dash_router import RouteConfig
+
+        config = RouteConfig(is_root=True)
+
+        def layout(id: str):
+            return html.Div(id)
+        """,
+    )
+    tester = RouteTester.from_folder(pages)
+    tester.assert_routes(old=None, new="/report/42", expected=["/", "report/[id]"])
+    assert not tester.transition(None, "/report").plan.matched

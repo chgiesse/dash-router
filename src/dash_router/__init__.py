@@ -4,6 +4,7 @@ from .components import ChildContainer, LazyContainer, RootContainer, SlotContai
 from .core.matcher import MatchedNode, MatchedTree, PatchOp, PatchTarget, TransitionPlan
 from .core.tree import RouteConfig, RouteNode, RouteTree
 from .errors import RouteConfigConflictError, RouteLayoutMissingError, RouteModuleImportError, RouteTreeValidationError
+from .morph import MorphGroup, morph
 from .navigation import RouteId, Url, get_current_url, navigate, url_for
 from .router import DashRouter
 from .testing import RouteTester, TransitionResult, assert_transition
@@ -21,6 +22,7 @@ __all__ = [
     "Link",
     "MatchedNode",
     "MatchedTree",
+    "MorphGroup",
     "PatchOp",
     "PatchTarget",
     "RootContainer",
@@ -42,6 +44,7 @@ __all__ = [
     "UrlSegment",
     "assert_transition",
     "get_current_url",
+    "morph",
     "navigate",
     "url_for",
 ]
