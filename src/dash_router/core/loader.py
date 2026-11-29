@@ -139,8 +139,18 @@ class _FolderLoader:
         return self._import(file, module_name) if file.exists() else None
 
     def _import(self, file: Path, module_name: str) -> ModuleType:
-        if file in self._modules:
-            return self._modules[file]
+        resolved = file.resolve()
+        if resolved in self._modules:
+            return self._modules[resolved]
+        existing = sys.modules.get(module_name)
+        existing_file = getattr(existing, "__file__", None) if existing is not None else None
+        if existing is not None and existing_file is not None:
+            try:
+                if Path(existing_file).resolve() == resolved:
+                    self._modules[resolved] = existing
+                    return existing
+            except OSError:
+                pass
         try:
             spec = spec_from_file_location(module_name, str(file))
             if spec is None or spec.loader is None:
@@ -154,7 +164,7 @@ class _FolderLoader:
             raise RouteModuleImportError(
                 f"Failed to import route module '{module_name}' from {file}: {exc.__class__.__name__}: {exc}"
             ) from exc
-        self._modules[file] = module
+        self._modules[resolved] = module
         return module
 
 
@@ -202,6 +212,17 @@ def _on_sys_path(path: Path) -> Iterator[None]:
             sys.path.remove(entry)
 
 
+def _package_segment(raw: str) -> str:
+    if raw.startswith("(") and raw.endswith(")"):
+        inner = raw[1:-1].replace("-", "_").replace(" ", "_") or "index"
+        return f"_slot_{inner}"
+    if raw.startswith("[") and raw.endswith("]"):
+        inner = raw[1:-1].replace("-", "_").replace(" ", "_") or "index"
+        return f"_param_{inner}"
+    clean = raw.replace("-", "_").replace(" ", "_") or "index"
+    return f"r_{clean}" if clean[0].isdigit() else clean
+
+
 def _ensure_package_chain(root: Path, rel_parts: tuple[str, ...], prefix: str) -> str:
     """Register a synthetic package for every route folder, so route modules can use relative
     imports even though `(slot)` / `[param]` folder names are not Python identifiers.
@@ -211,9 +232,7 @@ def _ensure_package_chain(root: Path, rel_parts: tuple[str, ...], prefix: str) -
     package, path = prefix, root
     for raw in rel_parts:
         path = path / raw
-        clean = raw.strip("()[]").replace("-", "_").replace(" ", "_") or "index"
-        if clean[0].isdigit():
-            clean = f"r_{clean}"
+        clean = _package_segment(raw)
         parent, package = package, f"{package}.{clean}"
         created = _register_package(package, path)
         if created is not None:

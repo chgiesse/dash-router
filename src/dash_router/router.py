@@ -49,6 +49,8 @@ class DashRouter:
         self._generate_stubs = generate_stubs
         self._stubs_dir = stubs_dir
         self._excluded_inputs = _routing_input_names(app)
+        self._bound_callback_ids: list[str] = []
+        self._bound_inline_scripts: list[str] = []
         self.tree = tree or RouteTree.from_folder(
             self._pages_folder,  # type: ignore[arg-type]
             ignore_empty_folders=ignore_empty_folders,
@@ -125,8 +127,30 @@ class DashRouter:
 
     # ─── DASH WIRING ─────────────────────────────────────────────────────────
 
+    def _unbind(self, app: Dash) -> None:
+        ids = set(self._bound_callback_ids)
+        if ids:
+            for cid in ids:
+                app.callback_map.pop(cid, None)
+            app._callback_list[:] = [cb for cb in app._callback_list if cb.get("output") not in ids]
+            self._bound_callback_ids.clear()
+        if self._bound_inline_scripts:
+            inline_scripts = getattr(app, "_inline_scripts", None)
+            if isinstance(inline_scripts, list):
+                for script in self._bound_inline_scripts:
+                    if script in inline_scripts:
+                        inline_scripts.remove(script)
+            self._bound_inline_scripts.clear()
+
     def _bind(self, app: Dash) -> None:
+        prev = getattr(app, "router", None)
+        if prev is self and self._bound_callback_ids:
+            return
+        if isinstance(prev, DashRouter) and prev is not self:
+            prev._unbind(app)
         setattr(app, "router", self)
+        before_keys = set(app.callback_map)
+        before_scripts = len(getattr(app, "_inline_scripts", ()))
         app.clientside_callback(
             "function(d) { if (d && d.title) document.title = d.title; }",
             Input(RootContainer.ids.committed_store, "data"),
@@ -145,6 +169,7 @@ class DashRouter:
             Output({"type": CONTAINER_TYPE, "index": ALL}, "children"),
             Output(RootContainer.ids.committed_store, "data"),
             inputs=inputs,
+            prevent_initial_call=False,
             hidden=True,
         )(self._navigate)
         app.callback(
@@ -152,8 +177,13 @@ class DashRouter:
             Input({"type": LAZY_TYPE, "index": MATCH}, "data-route"),
             State({"type": LAZY_TYPE, "index": MATCH}, "id"),
             stream=True,
+            prevent_initial_call=False,
             hidden=True,
         )(self._load_lazy)
+        self._bound_callback_ids = [k for k in app.callback_map if k not in before_keys]
+        inline_scripts = getattr(app, "_inline_scripts", None)
+        if isinstance(inline_scripts, list):
+            self._bound_inline_scripts = inline_scripts[before_scripts:]
 
     async def _navigate(
         self, pathname_: str | None, search_: str | None, committed_: dict[str, Any] | None, **extra: Any
@@ -215,9 +245,9 @@ class DashRouter:
 
     def _route_url(self, pathname: str | None, search: str | None) -> str:
         path = pathname or "/"
-        prefix = self._path_prefix()
-        if prefix != "/" and path.startswith(prefix):
-            path = "/" + path[len(prefix) :]
+        base = self._path_prefix().rstrip("/")
+        if base and (path == base or path.startswith(base + "/")):
+            path = "/" + path[len(base) :].lstrip("/")
         return parse_url(path)[0] + (search or "")
 
     def _title(self, plan: TransitionPlan) -> str | None:

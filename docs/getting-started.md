@@ -4,11 +4,11 @@
 
 - Python 3.12
 - Dash 4.5 or newer (the router uses `app.backend`, `dash.set_props` and streaming callbacks)
-- The Risk Shield patched `dash-renderer` (`packages/dash`) for streaming `loading.py` boundaries and generator layouts, and for cancelling the streams of dropped navigations. Plain navigation works on stock Dash.
+- A patched `dash-renderer` supporting streamed `Output` initial calls and stream cancellation for streaming `loading.py` boundaries and generator layouts (and cancelling streams of dropped navigations). Plain navigation works on stock Dash.
 - Pydantic 2
 - An async server: Quart or FastAPI. The router streams lazy boundaries and runs endpoints in parallel, which sync servers such as Flask cannot do.
 
-In this repository `dash-router` is a uv workspace package (`packages/dash-router`). Add it to a project with `uv add dash-router`, or run `uv sync` at the repository root.
+Add `dash-router` to a project with `uv add dash-router` (or install from source with `uv sync`).
 
 ## Wire the router into a Dash app
 

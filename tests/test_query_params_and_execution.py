@@ -959,3 +959,42 @@ def test_history_guard_resumes_push_after_failed_or_settled_navigation():
     proc = subprocess.run(["node", "-e", script], capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
     assert json.loads(proc.stdout) == [["push", "/b"], ["replace", "/c"], ["push", "/c"]]
+
+
+def test_leading_none_generator_frame_flushes_set_props_without_killing_skeleton():
+    from dash import set_props
+    from dash._callback_context import context_value
+    from dash._utils import AttributeDict
+
+    async def gen_with_leading_yield(**kwargs: Any):
+        set_props("toast", {"children": "preparing"})
+        yield
+        yield html.Div("final-content")
+
+    async def gen_only_none(**kwargs: Any):
+        set_props("toast", {"children": "done"})
+        yield
+
+    router = DashRouter.from_spec(
+        {
+            "lead": {"loading": html.Div("skel"), "layout": gen_with_leading_yield},
+            "empty": {"loading": html.Div("skel-empty"), "layout": gen_only_none},
+        }
+    )
+
+    async def _run() -> tuple[list[Any], list[Any], dict[str, Any]]:
+        ctx = AttributeDict({"updated_props": {}})
+        tok = context_value.set(ctx)
+        try:
+            lead_frames = await _collect(render_lazy(router.tree, "lead", "/lead"))
+            empty_frames = await _collect(render_lazy(router.tree, "empty", "/empty"))
+            side = dict(ctx.updated_props)
+        finally:
+            context_value.reset(tok)
+        return lead_frames, empty_frames, side
+
+    lead_frames, empty_frames, side = asyncio.run(_run())
+    assert lead_frames[0] is no_update
+    assert "final-content" in str(to_json(lead_frames[1]))
+    assert empty_frames == [no_update, None]
+    assert side["toast"]["children"] == "done"
