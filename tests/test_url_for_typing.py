@@ -515,3 +515,25 @@ def test_is_root_skips_ancestor_query_params_in_url_for_stubs(tmp_path: Path):
     assert "root_flag:" in fetch_block
     for leaked in ("tab", "page", "page_size"):
         assert f"{leaked}:" not in fetch_block
+
+
+def test_url_for_stub_query_param_order_is_deterministic(tmp_path: Path):
+    from dash_router import RouteTree
+    from dash_router.server.navigation import _render_url_for_stub
+
+    def page(party_id: str, z_flag: bool = False, a_count: int | None = None, m_mode: str | None = None):
+        return None
+
+    tree = RouteTree.from_spec(
+        {
+            "/": {"accepts_children": True},
+            "items": {"[party_id]": {"layout": page}},
+        }
+    )
+
+    stub = _render_url_for_stub(tree, tmp_path)
+    expected = (
+        'def url_for(route_id: Literal["items/[party_id]"], *, party_id: str, '
+        "a_count: int | None = ..., m_mode: str | None = ..., z_flag: bool | None = ...) -> str: ..."
+    )
+    assert expected in stub

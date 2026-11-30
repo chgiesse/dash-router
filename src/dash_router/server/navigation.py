@@ -324,7 +324,7 @@ def _collect_route_inputs(
                     for fname in model_cls.model_fields:
                         if fname in allowed and fname not in info.query_types:
                             info.query_types[fname] = sig.param_types.get(fname, _EMPTY)
-            for qname in sig.query_inputs:
+            for qname in sorted(sig.query_inputs):
                 if qname not in allowed:
                     continue
                 tp = sig.param_types.get(qname, _EMPTY)
