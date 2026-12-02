@@ -293,7 +293,7 @@ def test_streaming_navigation_updates_children_and_discovers_regular_and_no_outp
         layout_json = await (await client.get("/_dash-layout")).get_json()
         deps_json = await (await client.get("/_dash-dependencies")).get_json()
         router_output = next(
-            key for key in app.callback_map if RootContainer.ids.location in str(app.callback_map[key]["inputs"])
+            key for key in app.callback_map if RootContainer.ids.nav_store in str(app.callback_map[key]["inputs"])
         )
         lazy_output = next(key for key in app.callback_map if LAZY_TYPE in key)
 
@@ -308,10 +308,13 @@ def test_streaming_navigation_updates_children_and_discovers_regular_and_no_outp
                         {"id": RootContainer.ids.committed_store, "property": "data"},
                     ],
                     "inputs": [
-                        {"id": RootContainer.ids.location, "property": "pathname", "value": "/shop"},
-                        {"id": RootContainer.ids.location, "property": "search", "value": ""},
+                        {
+                            "id": RootContainer.ids.nav_store,
+                            "property": "data",
+                            "value": {"pathname": "/shop", "search": "", "n": 1},
+                        },
                     ],
-                    "changedPropIds": [f"{RootContainer.ids.location}.pathname"],
+                    "changedPropIds": [f"{RootContainer.ids.nav_store}.data"],
                     "state": [{"id": RootContainer.ids.committed_store, "property": "data", "value": None}],
                 }
             ),

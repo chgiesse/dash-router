@@ -1,4 +1,4 @@
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from ...components import ChildContainer
 from ..errors import RouteTreeValidationError
-from ..types import REST_TOKENS, ComponentTree, Endpoint, ErrorLayout, Layout, NodeKind
+from ..types import REST_TOKENS, ComponentTree, Endpoint, ErrorLayout, Layout, NodeKind, RouteGuard
 from .params import FunctionSignatureInfo, as_list
 
 
@@ -25,6 +25,7 @@ class RouteConfig(BaseModel):
     # On a slot, wraps its `SlotContainer` for the parent; on a route, wraps its `ChildContainer` (`children`).
     # DashRouter wraps the result in `RouteOverlay(shell, container)` automatically unless it is already a `RouteOverlay`.
     overlay: Callable[[Any], Any] | None = None
+    guard: RouteGuard | Sequence[RouteGuard] | None = None
     title: str | Callable[..., str] | None = None
     description: str | None = None
     name: str | None = None
@@ -159,6 +160,8 @@ class RouteNode:
     error_sig: FunctionSignatureInfo = field(default_factory=FunctionSignatureInfo)
     endpoint_sig: FunctionSignatureInfo = field(default_factory=FunctionSignatureInfo)
     title_sig: FunctionSignatureInfo = field(default_factory=FunctionSignatureInfo)
+    guards: tuple[RouteGuard, ...] = ()
+    guard_sigs: tuple[FunctionSignatureInfo, ...] = ()
     query: QueryInputs = field(default_factory=QueryInputs)
     accepts_children: bool = False
 
@@ -208,10 +211,20 @@ class RouteNode:
             if callable(self.config.title)
             else FunctionSignatureInfo()
         )
+        raw_guard = self.config.guard
+        if raw_guard is None:
+            self.guards = ()
+        elif callable(raw_guard):
+            self.guards = (raw_guard,)
+        else:
+            self.guards = tuple(raw_guard)
+        self.guard_sigs = tuple(
+            FunctionSignatureInfo.analyze(g, slot_names, extra_injected={"ctx"}) for g in self.guards
+        )
         # A path template's own parameter is a path variable, not a query input.
         own_param = frozenset({self.name}) if self.is_path_template else frozenset()
         extra = self.explicit_inputs | ({self.config.param} if self.config.param else frozenset())
-        query = QueryInputs.from_signatures(self.layout_sig, self.endpoint_sig, extra=extra)
+        query = QueryInputs.from_signatures(self.layout_sig, self.endpoint_sig, *self.guard_sigs, extra=extra)
         self.query = QueryInputs(query.names - own_param, query.defaults, query.adapters, query.collections)
         self.accepts_children = (
             self.explicit_accepts_children
@@ -347,6 +360,21 @@ class RouteTree:
         self.root_virtual = _virtual_root()
         self.root_shell_id = root.node_id
         root.analyze_signatures()
+
+    def ancestors(self, node_id: str) -> tuple[RouteNode, ...]:
+        """Return the full ancestor chain from root to `node_id` via `parent_id` (crossing `is_root=True`)."""
+        node = self.nodes.get(node_id)
+        if node is None:
+            return ()
+        chain: list[RouteNode] = []
+        seen: set[str] = set()
+        cur: RouteNode | None = node
+        while cur is not None and cur.node_id not in seen:
+            seen.add(cur.node_id)
+            chain.append(cur)
+            cur = self.nodes.get(cur.parent_id) if cur.parent_id is not None else None
+        chain.reverse()
+        return tuple(chain)
 
     def slot_has_route_branches(self, slot_node_id: str) -> bool:
         """True if the slot (or a slot nested in it) defines child or `[param]` routes."""

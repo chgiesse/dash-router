@@ -66,6 +66,47 @@ A `SlotContainer` works the same way: pass it as `container` for an overlay rend
 
 ## Navigate from a callback
 
+### Single-request redirects: `@redirect_callback`
+
+Use `@redirect_callback` when a server callback should compute a URL, render the target route, and update the browser URL in **one request** (no extra client→server roundtrip):
+
+```python
+from dash import Input
+from dash_router import Redirect, get_current_url, redirect_callback, url_for
+
+
+@redirect_callback(Input("stepper", "active"), prevent_initial_call=True)
+def on_step_change(active: int | None) -> str | None:
+    party_id = get_current_url().params.party_id
+    if party_id is None or active is None:
+        return None
+    return url_for(STEP_ROUTES[active], party_id=party_id)
+```
+
+- **Without user `Output`s**: return a `str`, `Url`, or `Redirect(url, history="replace")` to navigate, or `None` / `no_update` to stay on the current page (any `set_props(...)` calls are still delivered).
+- **With user `Output`s**: return a tuple `(*user_outputs, target)` where the final item is the redirect URL (or `None` / `no_update`):
+
+```python
+@redirect_callback(
+    Output("profile-email", "error"),
+    Input("profile-save", "n_clicks"),
+    State("profile-name", "value"),
+    State("profile-email", "value"),
+    prevent_initial_call=True,
+)
+async def save_profile(n_clicks, name, email):
+    if "@" not in (email or ""):
+        return "Enter a valid email address", None
+    await save(name, email)
+    return None, url_for("settings/saved", name=name or "")
+```
+
+- **Streaming callbacks** (`async def` generators): yield `None` / `no_update` while pushing `set_props` progress frames, then yield the target URL to navigate in the final frame.
+- `get_current_url()` is bound automatically from the router's committed URL inside `@redirect_callback` (including streaming callbacks), so you do not need `State(RootContainer.ids.location, "href")`.
+- Browser history (`pushState` / `replaceState`), `dcc.Location`, `document.title`, `RouteOverlay`, and `LazyContainer` boundaries all update in the same response without firing a second `_navigate` request.
+
+### Imperative `navigate(url)`
+
 ```python
 from dash import Input, callback
 
@@ -77,27 +118,7 @@ def open_random_order(n_clicks):
     navigate(url_for("orders/[order_id]", order_id=random.choice(order_ids)))
 ```
 
-`navigate(url)` accepts a string or a `Url`. It works in any callback, with or without an `Output`. It only sets the `href` of the router's location. The router then renders the destination as a normal navigation: skeletons, streamed parts and the title all arrive as they do for a link.
-
-Navigating from a callback takes one more roundtrip than rendering the destination inside the callback did before: the browser first receives the new URL, then requests the page.
-
-After a form submit:
-
-```python
-@callback(
-    Output("profile-email", "error"),
-    Input("profile-save", "n_clicks"),
-    State("profile-name", "value"),
-    State("profile-email", "value"),
-    prevent_initial_call=True,
-)
-def save_profile(n_clicks, name, email):
-    if "@" not in (email or ""):
-        return "Enter a valid email address"
-    save(name, email)
-    navigate(url_for("settings/saved", name=name or ""))
-    return None
-```
+`navigate(url)` accepts a string or a `Url`. It works in any callback, with or without an `Output`. It sets the `href` of the router's location, taking a second roundtrip for the router to render the destination. Prefer `@redirect_callback` when you want routing and URL updates in a single request.
 
 From a clientside callback, set the location yourself:
 
@@ -189,36 +210,38 @@ url_for("orders", unknown_param="x")                                  # Type err
 
 Because Pyright, Basedpyright, and Pylance automatically discover `typings/` by default, these mistakes are caught with no extra configuration. Stubs are only rewritten when routes or parameter signatures change, so dev servers with `--reload` update stubs automatically on reload without triggering reload loops (call `router.reload()` for in-process reloads).
 
-## `Url`: edit the current URL
+## `Url`: read & edit the current URL
 
-`Url` is an immutable URL with helpers that return a new `Url`:
+`Url` is an immutable URL with helpers that return a new `Url`, plus typed access to the matched route's path parameters (`url.params`) and route id (`url.route_id`):
 
 ```python
 from dash_router import Url, get_current_url
 
 url = get_current_url()                       # in a callback: the page's URL
+url.params.order_id                           # typed path param (e.g. int | None)
+url.params["order_id"]                        # mapping access
+url.route_id                                  # deepest matched route id, e.g. "orders/[order_id]"
 url.set_param("status", "delayed")            # add or replace a parameter (None removes it)
 url.update_params(status="open", page=None)   # several at once, None removes
 url.remove_param("q")
 url.clear_query()
-url.to("/orders/1003")                        # same query, other path
+url.to("/orders/1003")                        # same query, other path (re-matches `params` / `route_id`)
 Url.parse("/orders?status=open").to_href()    # "/orders?status=open"
 str(url)                                      # same as to_href()
 ```
+
+`url.params` (`RouteParams`) matches `url.pathname` against the active `DashRouter` tree and converts each parameter using the route's declared type annotations (`int`, `Enum`, `list[str]` for catch-all `rest`, etc.). Startup stub generation also writes `typings/dash_router-stubs/server/_route_params.pyi`, giving full autocomplete and type checking for `url.params.<param>`. Known path parameters that are not part of the current route evaluate to `None`, while unknown attribute names raise `AttributeError`.
 
 Lists are written comma separated: `Url(pathname="/orders", search={"status": ["open", "closed"]}).to_href()` is `/orders?status=open,closed`.
 
 ### Reading the current URL
 
-`get_current_url()` reads the `Referer` of the callback request, so it returns the URL of the page that sent the callback. Without a page Referer it returns `/`, or raises `RuntimeError` with `get_current_url(strict=True)`.
+`get_current_url()` resolves the current page URL from:
+1. The active `DashRouter` / `@redirect_callback` context (works in normal and streaming callbacks alike).
+2. The callback request's `Referer` header.
+3. The `X-Dash-Pathname` header as a fallback.
 
-Layouts and endpoints of deferred subtrees (`loading.py` boundaries and generator layouts) run inside a streaming callback; when the SharedWorker stream transport is active, the browser sends the worker script as the Referer, so `get_current_url()` returns `/`. Take the values from the layout's arguments (path variables and query values) instead. In your own callbacks, take the location as a `State`:
-
-```python
-@callback(Output("out", "children"), Input("button", "n_clicks"), State(RootContainer.ids.location, "href"))
-def show(n_clicks, href):
-    ...
-```
+Without any page URL it returns `/`, or raises `RuntimeError` with `get_current_url(strict=True)`. In non-redirect streaming callbacks whose SharedWorker fetch sends the worker script as `Referer`, take `State(RootContainer.ids.location, "href")` as an input if you also need the query string.
 
 ## Page titles
 

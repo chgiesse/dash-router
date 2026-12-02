@@ -1,5 +1,6 @@
 import inspect
 import types
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Union, get_args, get_origin, get_type_hints
@@ -15,6 +16,18 @@ _RESERVED_INJECTED_PARAMS: frozenset[str] = frozenset({"children", "data"})
 # Annotations that mark an injected argument (containers, the error of an error layout), not a query input.
 _INJECTED_TYPES: tuple[type[Any], ...] = (Component, ChildContainer, SlotContainer, BaseException)
 _EMPTY = inspect.Parameter.empty
+
+
+def _is_navigation_context_type(tp: Any) -> bool:
+    if tp is _EMPTY:
+        return False
+    if isinstance(tp, str):
+        parts = [p.strip() for p in tp.split("|")]
+        return any(p == "NavigationContext" or p.endswith(".NavigationContext") for p in parts)
+    inner = _unwrap_optional(tp)
+    if inspect.isclass(inner):
+        return inner.__name__ == "NavigationContext" and inner.__module__.startswith("dash_router")
+    return False
 
 
 def _unwrap_optional(tp: Any) -> Any:
@@ -98,6 +111,7 @@ class FunctionSignatureInfo:
     param_names: frozenset[str] = field(default_factory=frozenset)
     required_params: frozenset[str] = field(default_factory=frozenset)
     accepts_children: bool = False
+    context_params: frozenset[str] = field(default_factory=frozenset)
     query_inputs: frozenset[str] = field(default_factory=frozenset)
     collection_inputs: frozenset[str] = field(default_factory=frozenset)
     input_defaults: dict[str, Any] = field(default_factory=dict)
@@ -114,6 +128,8 @@ class FunctionSignatureInfo:
         cls,
         obj: Layout | ErrorLayout | Endpoint | None,
         slot_names: set[str] | None = None,
+        *,
+        extra_injected: AbstractSet[str] | None = None,
     ) -> "FunctionSignatureInfo":
         if obj is None or isinstance(obj, Component) or not callable(obj):
             return cls()
@@ -124,13 +140,18 @@ class FunctionSignatureInfo:
         except Exception:
             hints = {}
 
+        extra_ctx = set(extra_injected) if extra_injected else set()
         injected = _RESERVED_INJECTED_PARAMS | (slot_names or set())
         params = [p for p in sig.parameters.values() if p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD)]
         inputs = _QueryInputs()
+        context_params: set[str] = set()
         for param in params:
+            tp = hints.get(param.name, param.annotation)
+            if _is_navigation_context_type(tp) or param.name in extra_ctx:
+                context_params.add(param.name)
+                continue
             if param.name in injected:
                 continue
-            tp = hints.get(param.name, param.annotation)
             match _classify_param_type(tp):
                 case "pydantic":
                     inputs.add_model(param.name, _unwrap_optional(tp))
@@ -149,6 +170,7 @@ class FunctionSignatureInfo:
             param_names=param_names,
             required_params=frozenset(p.name for p in params if p.default is _EMPTY),
             accepts_children="children" in param_names,
+            context_params=frozenset(context_params),
             query_inputs=frozenset(inputs.names),
             collection_inputs=frozenset(inputs.collections),
             input_defaults=inputs.defaults,

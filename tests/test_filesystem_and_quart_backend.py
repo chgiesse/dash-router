@@ -240,7 +240,7 @@ JSON_HEADERS = {"Content-Type": "application/json"}
 
 
 def _navigate_key(app: Dash) -> str:
-    return next(key for key in app.callback_map if RootContainer.ids.location in str(app.callback_map[key]["inputs"]))
+    return next(key for key in app.callback_map if RootContainer.ids.nav_store in str(app.callback_map[key]["inputs"]))
 
 
 def _navigation_payload(
@@ -248,8 +248,9 @@ def _navigation_payload(
     pathname: str,
     committed: dict[str, Any] | None,
     mounted: list[Any] | None = None,
+    search: str = "",
 ) -> dict[str, Any]:
-    location = RootContainer.ids.location
+    nav_store = RootContainer.ids.nav_store
     containers = mounted or [RootContainer.ids.container]
     return {
         "output": output,
@@ -258,10 +259,9 @@ def _navigation_payload(
             {"id": RootContainer.ids.committed_store, "property": "data"},
         ],
         "inputs": [
-            {"id": location, "property": "pathname", "value": pathname},
-            {"id": location, "property": "search", "value": ""},
+            {"id": nav_store, "property": "data", "value": {"pathname": pathname, "search": search, "n": 1}},
         ],
-        "changedPropIds": [f"{location}.pathname"],
+        "changedPropIds": [f"{nav_store}.data"],
         "state": [{"id": RootContainer.ids.committed_store, "property": "data", "value": committed}],
     }
 
@@ -515,7 +515,7 @@ def test_endless_lazy_stream_closes_its_generator_when_the_client_disconnects():
 
 
 def test_router_callbacks_ignore_app_prevent_initial_callbacks():
-    """`_navigate` and `_load_lazy` must still fire on mount when the app sets `prevent_initial_callbacks=True`."""
+    """The nav gate and `_load_lazy` must still fire on mount when the app sets `prevent_initial_callbacks=True`."""
     quart_server = Quart(__name__)
     app = Dash(
         __name__,
@@ -531,9 +531,10 @@ def test_router_callbacks_ignore_app_prevent_initial_callbacks():
         resp = await quart_server.test_client().get("/_dash-dependencies")
         assert resp.status_code == 200
         deps = json.loads(await resp.get_data(as_text=True))
-        router_deps = [d for d in deps if "DASH-ROUTER" in str(d.get("output"))]
-        assert len(router_deps) == 2
-        assert all(d.get("prevent_initial_call") is False for d in router_deps)
+        gate_dep = next(d for d in deps if d.get("output") == f"{RootContainer.ids.nav_store}.data")
+        lazy_dep = next(d for d in deps if LAZY_TYPE in str(d.get("output")))
+        assert gate_dep.get("prevent_initial_call") is False
+        assert lazy_dep.get("prevent_initial_call") is False
 
     asyncio.run(_run())
 

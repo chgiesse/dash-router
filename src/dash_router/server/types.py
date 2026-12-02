@@ -20,5 +20,8 @@ type QueryParams = dict[str, Any]
 
 type NodeKind = Literal["root", "route", "param", "catch_all", "slot"]
 type RenderMode = Literal["page", "default", "empty"]
+type NavigationSource = Literal["navigate", "redirect", "lazy"]
+type DenyTarget = Literal["node", "shell", "root"]
+type RouteGuard = Callable[..., Any]
 
 REST_TOKENS: frozenset[str] = frozenset({"__rest", "--rest"})

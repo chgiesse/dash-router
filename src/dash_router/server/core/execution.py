@@ -9,13 +9,14 @@ Dash `MATCH` streaming callback (`render_lazy`).
 import asyncio
 import inspect
 import logging
-from collections.abc import AsyncGenerator, Awaitable, Iterable, Iterator, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable, Iterator, Mapping
 from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any
 
 from dash import html, no_update
 from dash.development.base_component import Component
+from dash.exceptions import PreventUpdate
 
 from ...components import ChildContainer, ContainerId, LazyContainer, SlotContainer
 from ...url_state import RouteOverlay
@@ -27,6 +28,16 @@ from .tree import RouteNode, RouteTree
 
 _GEN_DONE = object()
 logger = logging.getLogger("dash_router")
+
+type ErrorHandler = Callable[[RouteNode, BaseException, dict[str, Any]], Awaitable[Any]]
+
+
+class NavigationAbort(Exception):
+    """Internal control-flow signal raised when an `on_error` hook returns a `Redirect` or root/shell `Deny`."""
+
+    def __init__(self, outcome: Any) -> None:
+        super().__init__("navigation aborted by hook outcome")
+        self.outcome = outcome
 
 
 @dataclass(frozen=True)
@@ -55,6 +66,8 @@ class _Renderer:
     lazy_boundaries: bool = False
     skip_defer_node: str | None = None
     path_prefix: str = "/"
+    denied_nodes: Mapping[str, ComponentTree] | None = None
+    error_handler: ErrorHandler | None = None
 
     def base_href(self, matched: MatchedNode) -> str | None:
         """Browser path of `matched` (with the app's pathname prefix), without a trailing slash."""
@@ -73,20 +86,36 @@ class _Renderer:
     async def render(self, matched: MatchedNode) -> ComponentTree:
         if matched.mode == "empty":
             return None
+        if self.denied_nodes and matched.node_id in self.denied_nodes:
+            return self.denied_nodes[matched.node_id]
         node = self.tree.nodes[matched.node_id]
         variables = matched.variables
         if matched.mode == "default":
             if node.default_layout is not None:
-                return await _invoke_or_error(self.tree, node, node.default_layout, node.default_sig, variables)
-            return await _invoke_or_error(self.tree, node, node.layout, node.layout_sig, variables)
+                return await _invoke_or_error(
+                    self.tree,
+                    node,
+                    node.default_layout,
+                    node.default_sig,
+                    variables,
+                    error_handler=self.error_handler,
+                )
+            return await _invoke_or_error(
+                self.tree,
+                node,
+                node.layout,
+                node.layout_sig,
+                variables,
+                error_handler=self.error_handler,
+            )
         if self.lazy_boundaries and matched.node_id != self.skip_defer_node and _is_lazy_boundary(node, matched):
             return await self._defer(node, matched)
 
         data = self.endpoint_results.get(node.node_id)
         if isinstance(data, BaseException):
-            return await render_error(self.tree, node, data, variables)
+            return await _handle_error(self.tree, node, data, variables, self.error_handler)
         injected = {**await self._render_containers(node, matched), "data": data}
-        return await _invoke_layout(self.tree, node, matched, injected)
+        return await _invoke_layout(self.tree, node, matched, injected, error_handler=self.error_handler)
 
     async def _render_containers(self, node: RouteNode, matched: MatchedNode) -> dict[str, Any]:
         """Render the child and slot containers handed to `node`'s layout, concurrently."""
@@ -144,7 +173,14 @@ class _Renderer:
         key = f"{node.node_id}@{self.nav_seq}"
         skeleton: ComponentTree = None
         if node.loading_layout is not None:
-            skeleton = await _invoke_or_error(self.tree, node, node.loading_layout, node.loading_sig, matched.variables)
+            skeleton = await _invoke_or_error(
+                self.tree,
+                node,
+                node.loading_layout,
+                node.loading_sig,
+                matched.variables,
+                error_handler=self.error_handler,
+            )
             if skeleton is None and not node.layout_sig.is_streaming:
                 return None
         route_payload: dict[str, Any] = {"node_id": node.node_id, "url": self.url}
@@ -170,13 +206,20 @@ async def fetch_endpoints(
     stop_at_lazy: bool,
     *,
     skip_root_lazy: bool = False,
+    denied_nodes: Mapping[str, ComponentTree] | None = None,
 ) -> dict[str, Any]:
     """Run every `api.py` endpoint in `subtrees` concurrently; failures are returned as exceptions."""
     found = {
         node.node_id: (node, matched)
         for subtree in subtrees
         if subtree is not None
-        for node, matched in _endpoint_nodes(tree, subtree, stop_at_lazy, skip_root_lazy=skip_root_lazy)
+        for node, matched in _endpoint_nodes(
+            tree,
+            subtree,
+            stop_at_lazy,
+            skip_root_lazy=skip_root_lazy,
+            denied_nodes=denied_nodes,
+        )
     }
     results = await asyncio.gather(
         *(invoke(node.endpoint, node.endpoint_sig, raw_vars=m.variables) for node, m in found.values()),  # type: ignore[arg-type]
@@ -191,8 +234,11 @@ def _endpoint_nodes(
     stop_at_lazy: bool,
     *,
     skip_root_lazy: bool = False,
+    denied_nodes: Mapping[str, ComponentTree] | None = None,
 ) -> Iterator[tuple[RouteNode, MatchedNode]]:
     if matched.mode != "page" or matched.omitted:
+        return
+    if denied_nodes and matched.node_id in denied_nodes:
         return
     node = tree.nodes[matched.node_id]
     if stop_at_lazy and not skip_root_lazy and _is_lazy_boundary(node, matched):
@@ -200,9 +246,9 @@ def _endpoint_nodes(
     if node.endpoint is not None:
         yield node, matched
     if matched.child is not None:
-        yield from _endpoint_nodes(tree, matched.child, stop_at_lazy)
+        yield from _endpoint_nodes(tree, matched.child, stop_at_lazy, denied_nodes=denied_nodes)
     for sub in matched.slots.values():
-        yield from _endpoint_nodes(tree, sub, stop_at_lazy)
+        yield from _endpoint_nodes(tree, sub, stop_at_lazy, denied_nodes=denied_nodes)
 
 
 def _is_lazy_boundary(node: RouteNode, matched: MatchedNode) -> bool:
@@ -237,13 +283,38 @@ def _check_children(node: RouteNode, matched: MatchedNode, output: ComponentTree
     )
 
 
+async def _handle_error(
+    tree: RouteTree,
+    node: RouteNode,
+    error: BaseException,
+    variables: dict[str, Any],
+    error_handler: ErrorHandler | None,
+) -> ComponentTree:
+    if isinstance(error, PreventUpdate | NavigationAbort):
+        raise error
+    if error_handler is not None:
+        outcome = await error_handler(node, error, variables)
+        if outcome is not None:
+            if getattr(outcome, "target", None) == "node" and hasattr(outcome, "content"):
+                return outcome.content
+            raise NavigationAbort(outcome)
+    return await render_error(tree, node, error, variables)
+
+
 async def _invoke_layout(
-    tree: RouteTree, node: RouteNode, matched: MatchedNode, injected: dict[str, Any]
+    tree: RouteTree,
+    node: RouteNode,
+    matched: MatchedNode,
+    injected: dict[str, Any],
+    *,
+    error_handler: ErrorHandler | None = None,
 ) -> ComponentTree:
     try:
         output = await invoke(node.layout, node.layout_sig, raw_vars=matched.variables, injected=injected)
+    except (PreventUpdate, NavigationAbort):
+        raise
     except Exception as exc:
-        return await render_error(tree, node, exc, matched.variables)
+        return await _handle_error(tree, node, exc, matched.variables, error_handler)
     _check_children(node, matched, output)
     return output
 
@@ -268,11 +339,15 @@ async def _invoke_or_error(
     sig: FunctionSignatureInfo,
     variables: dict[str, Any],
     injected: dict[str, Any] | None = None,
+    *,
+    error_handler: ErrorHandler | None = None,
 ) -> ComponentTree:
     try:
         return await invoke(target, sig, raw_vars=variables, injected=injected)
+    except (PreventUpdate, NavigationAbort):
+        raise
     except Exception as exc:
-        return await render_error(tree, node, exc, variables)
+        return await _handle_error(tree, node, exc, variables, error_handler)
 
 
 async def _not_found(patches: list[PatchOp], layout: ErrorLayout | ComponentTree | None) -> PatchUpdate:
@@ -303,13 +378,20 @@ async def _close_generator(generator: Any) -> None:
 
 
 async def execute_plan(
-    tree: RouteTree, plan: TransitionPlan, not_found_layout: ErrorLayout | ComponentTree | None = None
+    tree: RouteTree,
+    plan: TransitionPlan,
+    not_found_layout: ErrorLayout | ComponentTree | None = None,
+    *,
+    denied_nodes: Mapping[str, ComponentTree] | None = None,
+    error_handler: ErrorHandler | None = None,
 ) -> list[PatchUpdate]:
     """Render a plan eagerly in one step, lazy boundaries and streaming layouts included."""
     if not plan.matched:
         return [await _not_found(plan.patches, not_found_layout)]
-    results = await fetch_endpoints(tree, (p.subtree for p in plan.patches), stop_at_lazy=False)
-    renderer = _Renderer(tree, results)
+    results = await fetch_endpoints(
+        tree, (p.subtree for p in plan.patches), stop_at_lazy=False, denied_nodes=denied_nodes
+    )
+    renderer = _Renderer(tree, results, denied_nodes=denied_nodes, error_handler=error_handler)
     return list(await asyncio.gather(*(renderer.render_patch(p) for p in plan.patches)))
 
 
@@ -322,11 +404,13 @@ async def render_patches(
     extra_inputs: Mapping[str, Any] | None = None,
     not_found_layout: ErrorLayout | ComponentTree | None = None,
     path_prefix: str = "/",
+    denied_nodes: Mapping[str, ComponentTree] | None = None,
+    error_handler: ErrorHandler | None = None,
 ) -> list[PatchUpdate]:
     """Render `patches` for a navigation response, deferring `loading.py` and generator nodes."""
     if not plan.matched:
         return [await _not_found(patches, not_found_layout)]
-    results = await fetch_endpoints(tree, (p.subtree for p in patches), stop_at_lazy=True)
+    results = await fetch_endpoints(tree, (p.subtree for p in patches), stop_at_lazy=True, denied_nodes=denied_nodes)
     renderer = _Renderer(
         tree,
         results,
@@ -335,6 +419,8 @@ async def render_patches(
         extra_inputs=extra_inputs,
         lazy_boundaries=True,
         path_prefix=path_prefix,
+        denied_nodes=denied_nodes,
+        error_handler=error_handler,
     )
     return list(await asyncio.gather(*(renderer.render_patch(p) for p in patches)))
 
@@ -347,6 +433,8 @@ async def render_lazy(
     *,
     nav_seq: int = 0,
     path_prefix: str = "/",
+    denied_nodes: Mapping[str, ComponentTree] | None = None,
+    error_handler: ErrorHandler | None = None,
 ) -> AsyncGenerator[Any]:
     """Render one deferred `LazyContainer` subtree, streaming generator frames when applicable."""
     matched_tree = match_url(tree, url, extra_inputs)
@@ -355,11 +443,21 @@ async def render_lazy(
         yield None
         return
 
+    if denied_nodes and node_id in denied_nodes:
+        yield denied_nodes[node_id]
+        return
+
     node = tree.nodes[node_id]
-    results = await fetch_endpoints(tree, [matched], stop_at_lazy=True, skip_root_lazy=True)
+    results = await fetch_endpoints(
+        tree,
+        [matched],
+        stop_at_lazy=True,
+        skip_root_lazy=True,
+        denied_nodes=denied_nodes,
+    )
     data = results.get(node.node_id)
     if isinstance(data, BaseException):
-        yield await render_error(tree, node, data, matched.variables)
+        yield await _handle_error(tree, node, data, matched.variables, error_handler)
         return
 
     renderer = _Renderer(
@@ -371,10 +469,12 @@ async def render_lazy(
         lazy_boundaries=True,
         skip_defer_node=node_id,
         path_prefix=path_prefix,
+        denied_nodes=denied_nodes,
+        error_handler=error_handler,
     )
     injected = {**await renderer._render_containers(node, matched), "data": data}
     if not node.layout_sig.is_streaming:
-        yield await _invoke_layout(tree, node, matched, injected)
+        yield await _invoke_layout(tree, node, matched, injected, error_handler=error_handler)
         return
 
     generator: Any = None
@@ -395,7 +495,9 @@ async def render_lazy(
                 first = False
                 _check_children(node, matched, item)
             yield item
+    except (PreventUpdate, NavigationAbort):
+        raise
     except Exception as exc:
-        yield await render_error(tree, node, exc, matched.variables)
+        yield await _handle_error(tree, node, exc, matched.variables, error_handler)
     finally:
         await _close_generator(generator)
