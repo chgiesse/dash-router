@@ -370,6 +370,7 @@ def _node_sigs(node: RouteNode) -> tuple[FunctionSignatureInfo, ...]:
         node.loading_sig,
         node.error_sig,
         node.title_sig,
+        *node.guard_sigs,
     )
 
 
@@ -419,9 +420,17 @@ def _collect_route_inputs(
     seen_models: set[type[BaseModel]] = set()
     for anode, mode, omitted in active:
         if mode == "default":
-            sigs = (anode.default_sig,) if anode.default_layout is not None else (anode.layout_sig,)
+            sigs = (
+                (anode.default_sig, *anode.guard_sigs)
+                if anode.default_layout is not None
+                else (anode.layout_sig, *anode.guard_sigs)
+            )
         else:
-            sigs = (anode.layout_sig, anode.endpoint_sig) if not omitted else (anode.layout_sig,)
+            sigs = (
+                (anode.layout_sig, anode.endpoint_sig, *anode.guard_sigs)
+                if not omitted
+                else (anode.layout_sig, *anode.guard_sigs)
+            )
         allowed = anode.query.names - excluded_inputs - seen_path
 
         for sig in sigs:

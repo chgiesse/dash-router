@@ -17,19 +17,24 @@ from .navigation import _CURRENT_HREF, _CURRENT_ROUTER, Url
 
 @dataclass(frozen=True)
 class Redirect:
-    """Return from `@redirect_callback` when you need `history="replace"` (otherwise plain `str | Url` suffices)."""
+    """Return from `@redirect_callback` or a router hook/guard to redirect.
+
+    - `external=False` (default): in-app SPA redirect.
+    - `external=True`: full browser redirect (`window.location.replace` / `window.location.assign`).
+    """
 
     url: str | Url
     history: Literal["push", "replace"] = "push"
+    external: bool = False
 
 
-def _parse_redirect(value: Any) -> tuple[str, Literal["push", "replace"]] | None:
+def _parse_redirect(value: Any) -> tuple[str, Literal["push", "replace"], bool] | None:
     if value is None or isinstance(value, NoUpdate):
         return None
     if isinstance(value, Redirect):
-        return str(value.url), value.history
+        return str(value.url), value.history, value.external
     if isinstance(value, str | Url):
-        return str(value), "push"
+        return str(value), "push", False
     raise TypeError(
         f"Expected redirect target (str | Url | Redirect | None | no_update), got {type(value).__name__}."
     )
@@ -85,10 +90,21 @@ async def _resolve_frame(
     if parsed is None:
         return (*user_vals, [no_update] * len(specs), no_update), committed
 
-    target_href, history = parsed
+    target_href, history, external = parsed
+    if external:
+        seq = int((committed or {}).get("seq") or 0) + 1
+        committed_data: dict[str, Any] = {
+            "external_href": target_href,
+            "history": history,
+            "seq": seq,
+        }
+        return (*user_vals, [no_update] * len(specs), committed_data), committed_data
+
     parts = urlsplit(target_href)
     if parts.scheme or parts.netloc:
-        raise ValueError(f"redirect_callback only supports app-relative URLs, got {target_href!r}.")
+        raise ValueError(
+            f"redirect_callback only supports app-relative URLs unless Redirect(..., external=True), got {target_href!r}."
+        )
 
     router = _current_router()
     if router is None:
@@ -102,6 +118,7 @@ async def _resolve_frame(
         extra=extra,
         history=history,
         hash_=f"#{parts.fragment}" if parts.fragment else None,
+        source="redirect",
     )
     if nav_result is None:
         return (*user_vals, [no_update] * len(specs), no_update), committed

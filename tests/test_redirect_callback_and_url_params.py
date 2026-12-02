@@ -19,6 +19,8 @@ from quart import Quart
 from dash_router import (
     ChildContainer,
     DashRouter,
+    Deny,
+    NavigationContext,
     Redirect,
     RootContainer,
     RouteParams,
@@ -197,6 +199,7 @@ def test_route_params_stub_generation_and_basedpyright(tmp_path: Path):
                 "include": ["check_params.py"],
                 "stubPath": "typings",
                 "extraPaths": [str(Path(__file__).resolve().parents[1] / "src")],
+                "pythonVersion": f"{sys.version_info.major}.{sys.version_info.minor}",
                 "typeCheckingMode": "standard",
             }
         ),
@@ -520,12 +523,11 @@ def test_redirect_callback_routes_and_updates_committed_in_single_request(tmp_pa
 def test_router_guard_blocks_unauthorized_redirect_target(tmp_path: Path):
     quart_server, app, router = _build_redirect_app(tmp_path)
 
-    async def _guard(target_url: str):
-        if target_url.endswith("/step-b"):
-            return html.Div("Access Denied", id="denied")
+    @router.before_navigate
+    async def _guard(ctx: NavigationContext):
+        if ctx.url.pathname.endswith("/step-b"):
+            return Deny(html.Div("Access Denied", id="denied"), target="root")
         return None
-
-    router.add_guard(_guard)
 
     @redirect_callback(Input("stepper", "n_clicks"), prevent_initial_call=True)
     def _go(_clicks: int | None) -> str:
