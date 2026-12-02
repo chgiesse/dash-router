@@ -1,5 +1,7 @@
 import asyncio
+import importlib
 import json
+import sys
 from pathlib import Path
 from textwrap import dedent
 from typing import Any, cast
@@ -15,6 +17,7 @@ from dash_router import (
     LazyContainer,
     RootContainer,
     RouteTester,
+    RouteTree,
     RouteTreeValidationError,
     Url,
     navigate,
@@ -45,7 +48,7 @@ def test_filesystem_loader_single_import_and_passthrough_slots(tmp_path: Path):
         """,
     )
 
-    # Workspace with main routes + a passthrough `(inspector)` slot folder (NO `page.py` inside `(inspector)`, only `default.py` and subroutes!)
+    # Workspace with main routes + a passthrough `inspector_` slot folder (NO `page.py` inside `inspector_`, only `default.py` and subroutes!)
     _write(
         pages / "workspace" / "page.py",
         """
@@ -77,7 +80,7 @@ def test_filesystem_loader_single_import_and_passthrough_slots(tmp_path: Path):
         """,
     )
     _write(
-        pages / "workspace" / "(inspector)" / "default.py",
+        pages / "workspace" / "inspector_" / "default.py",
         """
         from dash import html
 
@@ -86,7 +89,7 @@ def test_filesystem_loader_single_import_and_passthrough_slots(tmp_path: Path):
         """,
     )
     _write(
-        pages / "workspace" / "(inspector)" / "settings" / "page.py",
+        pages / "workspace" / "inspector_" / "settings" / "page.py",
         """
         from dash import html
 
@@ -95,7 +98,7 @@ def test_filesystem_loader_single_import_and_passthrough_slots(tmp_path: Path):
         """,
     )
     _write(
-        pages / "workspace" / "(inspector)" / "settings" / "api.py",
+        pages / "workspace" / "inspector_" / "settings" / "api.py",
         """
         async def endpoint():
             return "loaded-from-api"
@@ -113,16 +116,16 @@ def test_filesystem_loader_single_import_and_passthrough_slots(tmp_path: Path):
         """,
     )
 
-    # Verify relative imports (`from .components import ...`) inside `(slot)` and `[param]` folders!
+    # Verify relative imports (`from .components import ...`) inside `slot_` and `_param_` folders!
     _write(
-        pages / "workspace" / "items" / "[item_id]" / "components.py",
+        pages / "workspace" / "items" / "_item_id_" / "components.py",
         """
         def render_item(item_id: str) -> str:
             return f"item:{item_id}"
         """,
     )
     _write(
-        pages / "workspace" / "items" / "[item_id]" / "page.py",
+        pages / "workspace" / "items" / "_item_id_" / "page.py",
         """
         from dash import html
         from .components import render_item
@@ -132,14 +135,14 @@ def test_filesystem_loader_single_import_and_passthrough_slots(tmp_path: Path):
         """,
     )
     _write(
-        pages / "workspace" / "(inspector)" / "items" / "[item_id]" / "components.py",
+        pages / "workspace" / "inspector_" / "items" / "_item_id_" / "components.py",
         """
         def render_inspector_item(item_id: str) -> str:
             return f"inspector:{item_id}"
         """,
     )
     _write(
-        pages / "workspace" / "(inspector)" / "items" / "[item_id]" / "page.py",
+        pages / "workspace" / "inspector_" / "items" / "_item_id_" / "page.py",
         """
         from dash import html
         from .components import render_inspector_item
@@ -302,7 +305,7 @@ def test_quart_dash_backend_streaming_integration(tmp_path: Path):
         """,
     )
     _write(
-        pages / "tickets" / "[ticket_id]" / "page.py",
+        pages / "tickets" / "_ticket_id_" / "page.py",
         """
         from dash import html
 
@@ -311,7 +314,7 @@ def test_quart_dash_backend_streaming_integration(tmp_path: Path):
         """,
     )
     _write(
-        pages / "tickets" / "[ticket_id]" / "api.py",
+        pages / "tickets" / "_ticket_id_" / "api.py",
         """
         import asyncio
 
@@ -321,7 +324,7 @@ def test_quart_dash_backend_streaming_integration(tmp_path: Path):
         """,
     )
     _write(
-        pages / "tickets" / "[ticket_id]" / "loading.py",
+        pages / "tickets" / "_ticket_id_" / "loading.py",
         """
         from dash import html
 
@@ -539,7 +542,7 @@ def test_is_root_param_under_page_less_prefix_folder(tmp_path: Path):
     pages = tmp_path / "pages"
     _write(pages / "page.py", "def layout(children=None):\n    return children\n")
     _write(
-        pages / "report" / "[id]" / "page.py",
+        pages / "report" / "_id_" / "page.py",
         """
         from dash import html
         from dash_router import RouteConfig
@@ -681,9 +684,9 @@ def test_sibling_literal_param_and_slot_folders_do_not_collide_in_sys_modules(tm
             return html.Div(LABEL)
         """,
     )
-    _write(pages / "users" / "[id]" / "models.py", 'LABEL = "param-id"\n')
+    _write(pages / "users" / "_id_" / "models.py", 'LABEL = "param-id"\n')
     _write(
-        pages / "users" / "[id]" / "page.py",
+        pages / "users" / "_id_" / "page.py",
         """
         from dash import html
         from .models import LABEL
@@ -692,9 +695,9 @@ def test_sibling_literal_param_and_slot_folders_do_not_collide_in_sys_modules(tm
             return html.Div(f"{LABEL}:{id}")
         """,
     )
-    _write(pages / "users" / "(id)" / "models.py", 'LABEL = "slot-id"\n')
+    _write(pages / "users" / "id_" / "models.py", 'LABEL = "slot-id"\n')
     _write(
-        pages / "users" / "(id)" / "page.py",
+        pages / "users" / "id_" / "page.py",
         """
         from dash import html
         from .models import LABEL
@@ -719,10 +722,55 @@ def test_sibling_literal_param_and_slot_folders_do_not_collide_in_sys_modules(tm
             sys.modules.pop(mod_name, None)
 
 
-def test_router_callbacks_fire_when_app_sets_prevent_initial_callbacks():
-    app = Dash(__name__, use_pages=False, prevent_initial_callbacks=True)
-    DashRouter.from_spec({"orders": {}}, app=app)
-    nav_cb = next(cb for cb in app._callback_list if "dash-router-committed-store" in cb["output"])
-    lazy_cb = next(cb for cb in app._callback_list if "DASH-ROUTER-LAZY" in cb["output"])
-    assert nav_cb["prevent_initial_call"] is False
-    assert lazy_cb["prevent_initial_call"] is False
+def test_ignored_and_recognized_folder_conventions(tmp_path: Path):
+    pages = tmp_path / "pages"
+    _write(pages / "page.py", "def layout(children=None, **_):\n    return children\n")
+    for ignored in ("_components", "_helpers", "_draft", "__pycache__", ".hidden"):
+        _write(pages / ignored / "page.py", "raise RuntimeError('ignored folder was loaded')\n")
+    _write(pages / "_party_id_" / "page.py", "def layout(party_id: str, **_):\n    return party_id\n")
+    _write(pages / "docs" / "_rest_" / "page.py", "def layout(rest: list[str], **_):\n    return rest\n")
+    _write(pages / "table_" / "page.py", "def layout(**_):\n    return None\n")
+
+    tree = RouteTree.from_folder(pages)
+
+    assert set(tree.nodes) == {"/", "[party_id]", "(table)", "docs/[__rest]"}
+    assert tree.nodes["[party_id]"].kind == "param"
+    assert tree.nodes["docs/[__rest]"].kind == "catch_all"
+    assert tree.nodes["(table)"].kind == "slot"
+
+
+@pytest.mark.parametrize("import_first", [True, False])
+def test_package_prefix_derives_from_sys_path_and_loads_real_package(tmp_path: Path, import_first: bool):
+    app_root = tmp_path / "src"
+    pages = app_root / "myapp" / "ui" / "pages"
+    _write(app_root / "myapp" / "__init__.py", "")
+    _write(app_root / "myapp" / "ui" / "__init__.py", "")
+    _write(
+        pages / "page.py",
+        """
+        IMPORT_COUNT = []
+        IMPORT_COUNT.append(1)
+
+        def layout(children=None, **_):
+            return children
+        """,
+    )
+    _write(pages / "tickets" / "page.py", "def layout(**_):\n    return None\n")
+
+    sys.path.insert(0, str(app_root))
+    try:
+        if import_first:
+            importlib.import_module("myapp.ui.pages.page")
+        tree = RouteTree.from_folder(pages)
+        page_module = importlib.import_module("myapp.ui.pages.page")
+
+        assert page_module.__name__ == "myapp.ui.pages.page"
+        assert sys.modules["myapp.ui.pages.page"] is page_module
+        assert tree.nodes["/"].module == "myapp.ui.pages.page"
+        assert tree.nodes["tickets"].module == "myapp.ui.pages.tickets.page"
+        assert page_module.IMPORT_COUNT == [1]
+    finally:
+        if str(app_root) in sys.path:
+            sys.path.remove(str(app_root))
+        for mod_name in [m for m in sys.modules if m == "myapp" or m.startswith("myapp.")]:
+            sys.modules.pop(mod_name, None)

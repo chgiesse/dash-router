@@ -19,6 +19,12 @@ class RouteConfig(BaseModel):
     is_root: bool = False
     # Hold previous rendered DOM on screen while a lazy child/slot (`loading.py`) reloads instead of flashing its skeleton.
     keep_mounted: bool = False
+    # Query parameter that activates a slot (e.g. `param="review"`). While absent or blank, the slot renders empty (or `default.py`).
+    param: str | None = None
+    # Overlay shell (`overlay=lambda c: dmc.Modal(c, ...)` or a component class like `ReviewPanel`).
+    # On a slot, wraps its `SlotContainer` for the parent; on a route, wraps its `ChildContainer` (`children`).
+    # DashRouter wraps the result in `RouteOverlay(shell, container)` automatically unless it is already a `RouteOverlay`.
+    overlay: Callable[[Any], Any] | None = None
     title: str | Callable[..., str] | None = None
     description: str | None = None
     name: str | None = None
@@ -40,18 +46,42 @@ def url_segment(name: str) -> str:
 def classify_segment(raw_segment: str, is_root: bool = False) -> tuple[NodeKind, str]:
     if is_root or raw_segment == "/":
         return "root", "/"
-    if raw_segment.startswith("(") and raw_segment.endswith(")"):
-        return "slot", raw_segment[1:-1]
-    if raw_segment.startswith("[") and raw_segment.endswith("]"):
+    if (
+        raw_segment.startswith("_")
+        and raw_segment.endswith("_")
+        and len(raw_segment) > 2
+        and not raw_segment.startswith("__")
+        and not raw_segment.endswith("__")
+    ):
         inner = raw_segment[1:-1]
-        return ("catch_all", "rest") if inner in REST_TOKENS else ("param", inner.replace("-", "_"))
+        if inner == "rest" or inner in REST_TOKENS:
+            return "catch_all", "rest"
+        return "param", inner.replace("-", "_")
+    if (
+        raw_segment.endswith("_")
+        and not raw_segment.startswith("_")
+        and not raw_segment.endswith("__")
+        and len(raw_segment) > 1
+    ):
+        return "slot", raw_segment[:-1]
     return "route", url_segment(raw_segment)
 
 
 def node_id_for(rel_parts: tuple[str, ...]) -> str:
     if not rel_parts:
         return "/"
-    return "/".join(p if p.startswith(("(", "[")) else url_segment(p) for p in rel_parts)
+    parts: list[str] = []
+    for p in rel_parts:
+        kind, name = classify_segment(p)
+        if kind == "slot":
+            parts.append(f"({name})")
+        elif kind == "catch_all":
+            parts.append("[__rest]")
+        elif kind == "param":
+            parts.append(f"[{name}]")
+        else:
+            parts.append(name)
+    return "/".join(parts)
 
 
 def passthrough_layout(children: ChildContainer | None = None, **_: Any) -> ComponentTree:
@@ -145,6 +175,10 @@ class RouteNode:
         return self.config.keep_mounted
 
     @property
+    def param(self) -> str | None:
+        return self.config.param
+
+    @property
     def default_child(self) -> str | None:
         return self.config.default_child
 
@@ -176,7 +210,8 @@ class RouteNode:
         )
         # A path template's own parameter is a path variable, not a query input.
         own_param = frozenset({self.name}) if self.is_path_template else frozenset()
-        query = QueryInputs.from_signatures(self.layout_sig, self.endpoint_sig, extra=self.explicit_inputs)
+        extra = self.explicit_inputs | ({self.config.param} if self.config.param else frozenset())
+        query = QueryInputs.from_signatures(self.layout_sig, self.endpoint_sig, extra=extra)
         self.query = QueryInputs(query.names - own_param, query.defaults, query.adapters, query.collections)
         self.accepts_children = (
             self.explicit_accepts_children
@@ -240,7 +275,7 @@ class RouteTree:
         pages_folder: str | Path,
         ignore_empty_folders: bool = False,
         default_error_layout: ErrorLayout | None = None,
-        package_prefix: str = "pages",
+        package_prefix: str | None = None,
     ) -> "RouteTree":
         from .loader import load_folder
 
@@ -340,3 +375,10 @@ def _validate(node: RouteNode) -> None:
             f"Route node '{node.node_id}' sets default_child='{node.default_child}', "
             f"but no matching child route exists in {sorted(node.children)}."
         )
+    if node.config.param is not None:
+        if not node.config.param.strip():
+            raise RouteTreeValidationError(f"Route node '{node.node_id}' sets an empty param.")
+        if node.kind != "slot":
+            raise RouteTreeValidationError(
+                f"Route node '{node.node_id}' sets param='{node.config.param}', which is only supported on slots."
+            )

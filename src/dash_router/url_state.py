@@ -4,10 +4,11 @@ from typing import Any, Literal, cast
 
 from dash.development.base_component import Component
 
+from ._components.RouteOverlay import RouteOverlay as _GeneratedRouteOverlay
 from ._components.UrlCommit import UrlCommit as _GeneratedUrlCommit
 from ._components.UrlParam import UrlParam as _GeneratedUrlParam
 from ._components.UrlSegment import UrlSegment as _GeneratedUrlSegment
-from .components import ChildContainer
+from .components import ChildContainer, SlotContainer
 
 _UNSET = object()
 
@@ -137,5 +138,69 @@ class UrlSegment(_GeneratedUrlSegment):
             prop=prop,
             history=history,
             keepQuery=keep_query,
+            **kwargs,
+        )
+
+
+class RouteOverlay(_GeneratedRouteOverlay):
+    """Open a modal, drawer or floating window while the URL points beneath a route.
+
+    Path mode (default): ``container`` is the :class:`ChildContainer` or :class:`SlotContainer` the overlay is rendered
+    in; its ``base`` is used unless ``base`` is passed. The overlay is open while the URL has a segment beneath
+    ``base`` (e.g. ``/orders/1003/refund``), and closing it navigates back to ``base``.
+    Query-param mode: pass ``param`` (e.g. ``"assessment"``); the overlay is open while that query param is set.
+    ``prop`` is the boolean child prop that controls the open state, ``clear`` lists query params removed on close.
+    ``close_duration`` keeps the outgoing route content on screen while the overlay animates closed.
+    """
+
+    _children_props = _GeneratedRouteOverlay._children_props
+
+    def __init__(
+        self,
+        component: Component,
+        container: ChildContainer | SlotContainer | None = None,
+        *,
+        base: str | None = None,
+        param: str | None = None,
+        prop: str = "opened",
+        clear: list[str] | None = None,
+        history: Literal["push", "replace"] = "push",
+        keep_query: bool = True,
+        close_duration: int = 250,
+        **kwargs: Any,
+    ):
+        if param is not None and base is not None:
+            raise ValueError("Pass either `param` or `base`, not both.")
+        resolved_param = (
+            param
+            if (param is not None or base is not None)
+            else (container.props.param if container is not None else None)
+        )
+        if resolved_param is not None:
+            kwargs["param"] = resolved_param
+        else:
+            resolved_base = base if base is not None else (container.props.base if container is not None else None)
+            if resolved_base is None:
+                raise ValueError(
+                    "RouteOverlay needs either `param=...` or a ChildContainer/SlotContainer / `base=...`."
+                )
+            kwargs["base"] = resolved_base
+        if container is not None:
+            if getattr(component, "id", None) is None:
+                cid = getattr(container, "id", None)
+                index = cid.get("index") if isinstance(cid, dict) else cid
+                if index:
+                    setattr(component, "id", f"dash-router-overlay:{index}")
+            if container.props.active is not None:
+                setattr(component, prop, True)
+            elif getattr(component, prop, None) is None:
+                setattr(component, prop, False)
+        super().__init__(
+            children=component,
+            prop=prop,
+            clear=clear or [],
+            history=history,
+            keepQuery=keep_query,
+            closeDuration=close_duration,
             **kwargs,
         )

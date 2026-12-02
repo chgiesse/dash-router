@@ -102,6 +102,7 @@ def test_bundle_exports_decoupled_components():
         "ChildContainer",
         "LazyContainer",
         "Morph",
+        "RouteOverlay",
         "SlotContainer",
         "Transition",
         "UrlCommit",
@@ -122,7 +123,7 @@ def test_morph_flights_are_isolated_and_respect_nested_keep_mounted():
     pkg_dir = Path(__file__).resolve().parents[1]
     nm_dir = pkg_dir / "node_modules"
     if not (nm_dir / "typescript").is_dir():
-        pytest.skip("node_modules/typescript is required for the morph runtime test")
+        pytest.skip("packages/dash-router/node_modules/typescript is required for the morph runtime test")
 
     script = f"""
     const fs = require("fs");

@@ -13,7 +13,7 @@ from .server.errors import (
 from .server.navigation import RouteId, Url, get_current_url, navigate, url_for
 from .server.router import DashRouter
 from .server.testing import RouteTester, TransitionResult, assert_transition
-from .url_state import UrlCommit, UrlParam, UrlSegment
+from .url_state import RouteOverlay, UrlCommit, UrlParam, UrlSegment
 
 __version__ = _version("dash-router")
 
@@ -33,6 +33,7 @@ __all__ = [
     "RootContainer",
     "RouteConfig",
     "RouteConfigConflictError",
+    "RouteOverlay",
     "RouteId",
     "RouteLayoutMissingError",
     "RouteModuleImportError",

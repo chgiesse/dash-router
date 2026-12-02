@@ -9,9 +9,9 @@ pages/
 ├── page.py                    /            (root)
 ├── orders/
 │   ├── page.py                /orders
-│   └── [order_id]/
+│   └── _order_id_/
 │       ├── page.py            /orders/1003
-│       ├── default.py         /orders      (when [order_id] is omitted)
+│       ├── default.py         /orders      (when _order_id_ is omitted)
 │       ├── summary/
 │       │   └── page.py        /orders/1003 (through default_child="summary")
 │       └── timeline/
@@ -20,10 +20,21 @@ pages/
     └── page.py                /order-history
 ```
 
-- A folder with a `page.py` is a route node. Its **node id** is its path relative to `pages/`: `orders`, `orders/[order_id]`, `orders/[order_id]/timeline`.
+- A folder with a `page.py` is a route node. Its **node id** is its path relative to `pages/`, written with the logical names: `orders`, `orders/[order_id]`, `orders/[order_id]/timeline`.
 - Underscores and spaces in folder names become dashes in the URL (`order_history` -> `/order-history`).
-- Folders that start with `_` or `.` are skipped, so `_components/` or `__pycache__/` never become routes.
+- Folders that start with `.` or `__` (`.git/`, `__pycache__/`) and private folders that start with `_` (`_components/`, `_helpers/`) are skipped. Only the `_name_` and `_rest_` forms below are routes.
 - A route file that renders (`page.py`, `loading.py`, `error.py`, `default.py`) must define its role function (`page`, `loading`, `error`, `default`) or `layout` (see [Naming](#naming)). Otherwise the router raises `RouteLayoutMissingError` at startup. An import error in any route file raises `RouteModuleImportError` with the file name.
+
+### Folder names and node ids
+
+| Folder | Kind | Node id (logical, used by `url_for`, `RouteId` and tests) |
+| --- | --- | --- |
+| `orders/` | route: a URL segment | `orders` |
+| `table_/` | slot: a parallel route, `table` ([Slots](parallel-routes.md)) | `(table)` |
+| `_order_id_/` | path parameter `order_id` | `[order_id]` |
+| `_rest_/` | catch-all `rest` | `[__rest]` |
+
+The trailing underscore marks a slot (`name_`), and a leading and trailing underscore marks a parameter (`_name_`). `_rest_` is the catch-all. Folder names are only the file-system spelling: `RouteId`s, `url_for` and the test helpers keep the logical forms `(name)`, `[name]` and `[__rest]`.
 
 ## Naming
 
@@ -72,33 +83,33 @@ What `/orders` shows depends on `orders/` and its children:
 | Setup | `/orders` renders |
 | --- | --- |
 | `default_child="summary"` in `config` | `orders/page.py` with `orders/summary/page.py` inside its `children` (the address bar keeps showing `/orders`). |
-| `[order_id]/default.py` | `orders/page.py` with `[order_id]/default.py` (`mode="default"`) inside `children`. |
-| `[order_id]/page.py` (no `default.py`) | `orders/page.py` with `[order_id]/page.py` in its *omitted* state (`order_id=None`). |
+| `_order_id_/default.py` | `orders/page.py` with `_order_id_/default.py` (`mode="default"`) inside `children`. |
+| `_order_id_/page.py` (no `default.py`) | `orders/page.py` with `_order_id_/page.py` in its *omitted* state (`order_id=None`). |
 | Literal children only, no `default_child` | `orders/page.py` with an empty `children` container. |
 
 `default_child` must name a literal child folder; the router checks this at startup and raises `RouteTreeValidationError` otherwise. The router does not warn at runtime when the parent has no default.
 
 ## Path parameters: `[param]`
 
-A folder named `[name]` matches any single URL segment and passes it to the node as `name`:
+A folder named `_name_` matches any single URL segment and passes it to the node as `name`:
 
 ```python
-# pages/orders/[order_id]/page.py
+# pages/orders/_order_id_/page.py
 def page(order_id: int, **_):
     ...
 ```
 
 - The value is coerced from the annotation when the function is called: `int`, `float`, `bool`, `str`, an `Enum`, a `Literal[...]`, or any of these with `| None`. Without an annotation you get the raw string.
-- Dashes in the folder name become underscores in the argument: `[order-id]` -> `order_id`.
-- Child nodes, slots and their endpoints see the path variables of every ancestor, so `pages/orders/[order_id]/timeline/api.py` can take `order_id: int`.
+- Dashes in the folder name become underscores in the argument: `_order-id_` -> `order_id`.
+- Child nodes, slots and their endpoints see the path variables of every ancestor, so `pages/orders/_order_id_/timeline/api.py` can take `order_id: int`.
 - A node can have only one bare `[param]` (or `[__rest]`) child. A second one raises `ValueError` at startup.
 
 ### Omitted parameters
 
 When the URL stops at the parent (`/orders`) and the parent has no `default_child`:
 
-- If `[order_id]` defines `default.py`, `[order_id]` renders in `default` mode (`default.py`) and `[order_id]/page.py`, `api.py` and `loading.py` are skipped. The showcase uses this in `pages/orders/[order_id]/default.py`.
-- Otherwise, `[order_id]/page.py` still renders, with `order_id=None` (`omitted=True`). Its `api.py` and `loading.py` are skipped (`data` is `None`), and none of its children render. Give the parameter a default (`order_id: int | None = None`) so the function accepts the missing value.
+- If `_order_id_` defines `default.py`, `[order_id]` renders in `default` mode (`default.py`) and `_order_id_/page.py`, `api.py` and `loading.py` are skipped. The showcase uses this in `pages/orders/_order_id_/default.py`.
+- Otherwise, `_order_id_/page.py` still renders, with `order_id=None` (`omitted=True`). Its `api.py` and `loading.py` are skipped (`data` is `None`), and none of its children render. Give the parameter a default (`order_id: int | None = None`) so the function accepts the missing value.
 
 ### Static prefixes: `accounts/[customer_id]`
 
@@ -109,7 +120,7 @@ pages/customers/
 ├── page.py
 ├── directory/page.py
 └── accounts/              no page.py
-    └── [customer_id]/
+    └── _customer_id_/
         └── page.py        node id: customers/accounts/[customer_id], URL: /customers/accounts/3
 ```
 
@@ -123,16 +134,16 @@ For the remaining URL segments, a node tries its children in this order:
 
 1. Literal child routes, longest prefix first (`reports/annual` before `reports`).
 2. Parameters behind a static prefix (`accounts/[customer_id]`).
-3. The bare `[param]` or `[__rest]` child.
+3. The bare `_param_` or `_rest_` child.
 
-So `/customers/directory` matches `directory` even though `[customer_id]` would also accept the segment.
+So `/customers/directory` matches `directory` even though `_customer_id_` would also accept the segment.
 
 ## Catch-all routes: `[__rest]`
 
-A folder named `[__rest]` (or `[--rest]`) matches every remaining segment, at any depth, and passes them as `rest: list[str]`:
+A folder named `_rest_` (or `_--rest_`) matches every remaining segment, at any depth, and passes them as `rest: list[str]`:
 
 ```python
-# pages/docs/[__rest]/page.py
+# pages/docs/_rest_/page.py
 def page(rest: list[str], **_):
     article = find_article(rest)  # /docs/fulfilment/shipping -> ["fulfilment", "shipping"]
     ...

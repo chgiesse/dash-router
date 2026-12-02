@@ -18,6 +18,7 @@ from dash import html, no_update
 from dash.development.base_component import Component
 
 from ...components import ChildContainer, ContainerId, LazyContainer, SlotContainer
+from ...url_state import RouteOverlay
 from .._url_for import build_route_path
 from ..types import ComponentTree, ErrorLayout
 from .matcher import MatchedNode, PatchOp, TransitionPlan, match_url
@@ -91,27 +92,46 @@ class _Renderer:
         """Render the child and slot containers handed to `node`'s layout, concurrently."""
         base = self.base_href(matched)
 
-        async def child() -> ChildContainer:
+        def wrap_overlay(overlay_fn: Any, container: ChildContainer | SlotContainer) -> Component:
+            wrapped = overlay_fn(container)
+            return wrapped if isinstance(wrapped, RouteOverlay) else RouteOverlay(wrapped, container)
+
+        async def child() -> Component:
             keep_mounted = node.config.keep_mounted
             if matched.child is None:
-                return ChildContainer(None, node.node_id, base=base, keep_mounted=keep_mounted)
-            content = await self.render(matched.child)
-            return ChildContainer(
+                container = ChildContainer(None, node.node_id, base=base, keep_mounted=keep_mounted)
+            else:
+                content = await self.render(matched.child)
+                container = ChildContainer(
+                    content,
+                    node.node_id,
+                    matched.child.active_segment,
+                    base=base,
+                    keep_mounted=keep_mounted,
+                )
+            if node.kind != "slot" and node.config.overlay is not None:
+                return wrap_overlay(node.config.overlay, container)
+            return container
+
+        async def slot(name: str, sub: MatchedNode) -> Component:
+            slot_node = self.tree.nodes[sub.node_id]
+            content = await self.render(sub)
+            if self.tree.slot_has_route_branches(sub.node_id):
+                slot_active = sub.child.active_segment if (sub.mode == "page" and sub.child is not None) else None
+            else:
+                slot_active = name if (sub.mode != "empty" and content is not None) else None
+            container = SlotContainer(
                 content,
                 node.node_id,
-                matched.child.active_segment,
-                base=base,
-                keep_mounted=keep_mounted,
-            )
-
-        async def slot(name: str, sub: MatchedNode) -> SlotContainer:
-            slot_node = self.tree.nodes[sub.node_id]
-            return SlotContainer(
-                await self.render(sub),
-                node.node_id,
                 name,
+                active=slot_active,
+                base=base,
+                param=slot_node.param,
                 keep_mounted=slot_node.config.keep_mounted,
             )
+            if slot_node.config.overlay is not None:
+                return wrap_overlay(slot_node.config.overlay, container)
+            return container
 
         jobs: dict[str, Awaitable[Any]] = {}
         if node.accepts_children or node.has_child_routes:
@@ -125,6 +145,8 @@ class _Renderer:
         skeleton: ComponentTree = None
         if node.loading_layout is not None:
             skeleton = await _invoke_or_error(self.tree, node, node.loading_layout, node.loading_sig, matched.variables)
+            if skeleton is None and not node.layout_sig.is_streaming:
+                return None
         route_payload: dict[str, Any] = {"node_id": node.node_id, "url": self.url}
         if self.extra_inputs:
             declared = _subtree_declared_inputs(self.tree, matched)

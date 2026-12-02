@@ -17,9 +17,9 @@ The router calls a layout function with keyword arguments:
 | Argument | Type | Present when |
 | --- | --- | --- |
 | `children` | `ChildContainer` | The node has child routes (or takes `children`). Holds the active child. |
-| one argument per slot, named after the slot | `SlotContainer` | The node has `(slot)` folders. `(kpis)/` arrives as `kpis`. |
+| one argument per slot, named after the slot | `SlotContainer` | The node has `slot_` folders. `kpis_/` arrives as `kpis`. |
 | `data` | anything | The node has an `api.py`: its return value, else `None`. |
-| path variables | coerced from the annotation | For its own `[param]` and every ancestor's. |
+| path variables | coerced from the annotation | For its own `_param_` and every ancestor's. |
 | query values | coerced from the annotation | Every query parameter of the URL. |
 | a Pydantic model argument | your model | Built from the query string ([details](query-params.md#pydantic-query-models)). |
 
@@ -69,7 +69,7 @@ def page(inspector: SlotContainer, **_):
 .slot-children > div:empty + .slot-hint { display: block; }
 ```
 
-The showcase uses exactly this for its customer inspector (`pages/customers/(inspector)/page.py`).
+The showcase uses exactly this for its customer inspector (`pages/customers/inspector_/page.py`).
 
 ## Rule 2: a layout only runs when its node renders
 
@@ -123,10 +123,10 @@ Define callbacks with `@callback` (or `clientside_callback`) in `page.py`, or in
 
 ## Imports inside route folders
 
-Route folders are registered as Python packages, even when their names are not valid identifiers (`(kpis)`, `[order_id]`). Relative imports work:
+Route folders are registered as Python packages, even when their names are not valid identifiers (`order-items/`). Folders that are valid identifiers (`kpis_/`, `_order_id_/`) are imported as ordinary packages. Relative imports work:
 
 ```python
-# pages/orders/(listing)/api.py
+# pages/orders/listing_/api.py
 from ..models import PAGE_SIZE, OrderFilters  # pages/orders/models.py
 ```
 

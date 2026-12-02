@@ -37,6 +37,7 @@ export function useChildProp(children: any, prop: string | undefined) {
 
     const child = (Array.isArray(children) ? children[0] : children) as any;
     const childPath: (string | number)[] | undefined = child?.props?.componentPath;
+    const ownerPath: (string | number)[] | undefined = child?.props?.ownerPath;
     const pathKey = childPath ? JSON.stringify(childPath) : '';
 
     const valuePath = useMemo(
@@ -56,7 +57,17 @@ export function useChildProp(children: any, prop: string | undefined) {
     const setChildProps = (props: Record<string, any>) => {
         if (!childPath) return;
         const id = readProp('id');
-        (window as any).dash_clientside.set_props(id ?? childPath, props);
+        const target = id !== undefined && id !== null && id !== '' ? id : childPath;
+        (window as any).dash_clientside.set_props(target, props);
+        // Components without an `id` render inside Dash 4.5's lightweight `DashLite`,
+        // which does not subscribe to Redux directly and only re-renders when its
+        // owning `DashWrapper` (`ownerPath`) is bumped to pass the updated node down.
+        if (ownerPath) {
+            store.dispatch({
+                type: 'ON_PROP_CHANGE',
+                payload: { props: {}, itempath: ownerPath, renderType: 'internal' },
+            });
+        }
     };
 
     /**

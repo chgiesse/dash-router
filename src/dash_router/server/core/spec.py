@@ -2,9 +2,9 @@
 
     RouteTree.from_spec({
         "tickets": {
-            "[ticket_id]": {
-                "(detail)": {"(summary)": {}},
-                "(activity)": {"inputs": ["filter"], "(comments)": {}},
+            "_ticket_id_": {
+                "detail_": {"summary_": {}},
+                "activity_": {"inputs": ["filter"], "comments_": {}},
             }
         }
     })
@@ -46,8 +46,8 @@ def _add_node(
     kind, name = classify_segment(rel_parts[-1] if rel_parts else "/", is_root=not rel_parts)
     node_id = node_id_for(rel_parts)
     children = {k: v for k, v in node_spec.items() if k not in _SETTINGS}
-    slot_names = [k[1:-1] for k in children if k.startswith("(")]
-    has_child_routes = any(not k.startswith("(") for k in children)
+    slot_names = [classify_segment(k)[1] for k in children if classify_segment(k)[0] == "slot"]
+    has_child_routes = any(classify_segment(k)[0] != "slot" for k in children)
 
     raw_layout: Any = node_spec.get("layout")
     synthetic = raw_layout is None or raw_layout is True
