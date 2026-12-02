@@ -12,6 +12,7 @@ import types
 from collections.abc import Iterable, Sequence
 from collections.abc import Set as AbstractSet
 from contextlib import suppress
+from contextvars import ContextVar
 from enum import Enum
 from pathlib import Path
 from typing import Annotated, Any, Literal, Union, get_args, get_origin
@@ -21,19 +22,87 @@ from dash import callback_context, set_props
 from pydantic import BaseModel, Field
 
 from ..components import RootContainer
+from ._route_params import RouteParams as RouteParams
 from ._url_for import RouteId as RouteId
 from ._url_for import encode_query
 from ._url_for import url_for as url_for
-from .core.matcher import match_url
+from .core.matcher import MatchedTree, match_url
 from .core.params import FunctionSignatureInfo, parse_query
 from .core.tree import RouteNode, RouteTree
 from .types import REST_TOKENS, RenderMode
 
 _EMPTY = inspect.Parameter.empty
-_RESERVED_STUB_NAMES = frozenset({"Any", "Literal", "Never", "Protocol", "RouteId", "Sequence", "overload", "url_for"})
-
+_RESERVED_STUB_NAMES = frozenset(
+    {"Any", "Iterator", "Literal", "Mapping", "Never", "Protocol", "RouteId", "RouteParams", "Sequence", "overload", "url_for"}
+)
 
 _UNSAFE_PATH_CHARS = re.compile(r"[^A-Za-z0-9\-._~/:@!$&'()*+,;=%]|%(?![0-9A-Fa-f]{2})")
+
+# Active route tree for resolving `Url.params` / `Url.route_id` outside an explicit router context.
+_ACTIVE_TREE: tuple[RouteTree, str] | None = None
+# Per-callback context set by `DashRouter` and `redirect_callback` (works in streaming callbacks too).
+_CURRENT_HREF: ContextVar[str | None] = ContextVar("dash_router_current_href", default=None)
+_CURRENT_ROUTER: ContextVar[Any] = ContextVar("dash_router_current_router", default=None)
+
+
+def register_active_tree(tree: RouteTree, *, path_prefix: str = "/") -> None:
+    """Register the active `RouteTree` so `Url.params` and `Url.route_id` match against it."""
+    global _ACTIVE_TREE
+    _ACTIVE_TREE = (tree, path_prefix)
+
+
+def _convert_path_vars(tree: RouteTree, matched: MatchedTree, raw_vars: dict[str, Any]) -> dict[str, Any]:
+    adapters: dict[str, Any] = {}
+    for mnode in matched.root.walk():
+        if mnode.mode == "empty":
+            continue
+        rnode = tree.nodes[mnode.node_id]
+        for sig in _node_sigs(rnode):
+            for name, adapter in sig.type_adapters.items():
+                if name in raw_vars and name not in adapters:
+                    adapters[name] = adapter
+    converted: dict[str, Any] = {}
+    for name, val in raw_vars.items():
+        adapter = adapters.get(name)
+        if adapter is not None and val is not None:
+            try:
+                converted[name] = adapter.validate_python(val)
+                continue
+            except Exception:
+                pass
+        converted[name] = val
+    return converted
+
+
+def _resolve_url_match(pathname: str) -> tuple[RouteId | None, RouteParams]:
+    router = _CURRENT_ROUTER.get()
+    if router is not None:
+        tree, prefix = router.tree, router._path_prefix()
+    elif _ACTIVE_TREE is not None:
+        tree, prefix = _ACTIVE_TREE
+    else:
+        return None, RouteParams()
+
+    route_path = pathname or "/"
+    base = prefix.rstrip("/")
+    if base and (route_path == base or route_path.startswith(base + "/")):
+        route_path = "/" + route_path[len(base) :].lstrip("/")
+
+    matched = match_url(tree, route_path)
+    if matched is None:
+        return None, RouteParams()
+
+    leaf = matched.root
+    while leaf.child is not None:
+        leaf = leaf.child
+
+    raw_vars: dict[str, Any] = dict(leaf.path_vars)
+    for mnode in matched.root.walk():
+        if mnode.mode != "empty":
+            for key, val in mnode.path_vars.items():
+                raw_vars.setdefault(key, val)
+
+    return leaf.node_id, RouteParams(_convert_path_vars(tree, matched, raw_vars))
 
 
 class Url(BaseModel):
@@ -41,6 +110,16 @@ class Url(BaseModel):
 
     pathname: str = "/"
     search: dict[str, Any] = Field(default_factory=dict)
+
+    @property
+    def params(self) -> RouteParams:
+        """Matched route path parameters (converted to their annotated types)."""
+        return _resolve_url_match(self.pathname)[1]
+
+    @property
+    def route_id(self) -> RouteId | None:
+        """Deepest matched route id for `self.pathname`, or `None` if unmatched."""
+        return _resolve_url_match(self.pathname)[0]
 
     @classmethod
     def parse(cls, href: str) -> Url:
@@ -79,12 +158,14 @@ def _is_asset_path(path: str) -> bool:
 
 
 def get_current_url(strict: bool = False) -> Url:
-    """URL of the page that sent the current callback, from its `Referer` header.
+    """URL of the page that sent the current callback.
 
-    Inside streaming callbacks the browser sends the stream worker's script as `Referer`; take
-    `State(RootContainer.ids.location, "href")` as an input there instead. Without a page URL
-    this returns `/`, or raises `RuntimeError` when `strict`.
+    Reads (in order): active router/`redirect_callback` context (works in streaming callbacks too),
+    the request's `Referer` header, or `X-Dash-Pathname`. Without a page URL this returns `/`,
+    or raises `RuntimeError` when `strict`.
     """
+    if (ctx_href := _CURRENT_HREF.get()) is not None:
+        return Url.parse(ctx_href)
     try:
         headers = {key.lower(): value for key, value in (callback_context.headers or {}).items()}
     except Exception:
@@ -92,8 +173,11 @@ def get_current_url(strict: bool = False) -> Url:
     referer = headers.get("referer")
     if referer and not _is_asset_path(urlsplit(referer).path):
         return Url.parse(referer)
+    dash_path = headers.get("x-dash-pathname")
+    if dash_path:
+        return Url.parse(dash_path)
     if strict:
-        raise RuntimeError("No callback request with a page Referer available.")
+        raise RuntimeError("No callback request with a page URL available.")
     return Url()
 
 
@@ -135,6 +219,24 @@ def collect_route_query_keys(
     return result
 
 
+def collect_route_path_params(tree: RouteTree) -> frozenset[str]:
+    """Return every valid path parameter name declared anywhere in `tree`."""
+    names: set[str] = set()
+    for node in tree.nodes.values():
+        if node.kind == "param" and node.name.isidentifier() and not keyword.iskeyword(node.name):
+            names.add(node.name)
+        elif node.kind == "catch_all":
+            names.add("rest")
+        elif node.is_static:
+            for seg in node.node_id.split("/"):
+                if seg.startswith("[") and seg.endswith("]"):
+                    raw = seg[1:-1]
+                    name = "rest" if raw in REST_TOKENS else raw.replace("-", "_")
+                    if name.isidentifier() and not keyword.iskeyword(name):
+                        names.add(name)
+    return frozenset(names)
+
+
 def generate_navigation_typing(
     source: RouteTree | Sequence[str],
     output_dir: Path | None = None,
@@ -142,23 +244,26 @@ def generate_navigation_typing(
     excluded_inputs: AbstractSet[str] = frozenset(),
     project_root: Path | None = None,
 ) -> Path:
-    """Write PEP 561 partial stubs (`typings/dash_router-stubs/`) typing `RouteId` and `url_for`."""
+    """Write PEP 561 partial stubs (`typings/dash_router-stubs/`) typing `RouteId`, `url_for`, and `RouteParams`."""
     typings_root = (output_dir or (Path.cwd() / "typings")).resolve()
     stub_pkg = typings_root / "dash_router-stubs"
     server_stub_dir = stub_pkg / "server"
     server_stub_dir.mkdir(parents=True, exist_ok=True)
 
     root_for_imports = (project_root or typings_root.parent).resolve()
-    stub_content = _render_url_for_stub(source, root_for_imports, excluded_inputs=excluded_inputs)
+    url_for_stub = _render_url_for_stub(source, root_for_imports, excluded_inputs=excluded_inputs)
+    route_params_stub = _render_route_params_stub(source, root_for_imports, excluded_inputs=excluded_inputs)
 
     _write_if_changed(stub_pkg / ".gitignore", "*\n")
     _write_if_changed(stub_pkg / "py.typed", "partial\n")
-    _write_if_changed(server_stub_dir / "_url_for.pyi", stub_content)
+    _write_if_changed(server_stub_dir / "_url_for.pyi", url_for_stub)
+    _write_if_changed(server_stub_dir / "_route_params.pyi", route_params_stub)
     for stale_pyi in stub_pkg.glob("*.pyi"):
         with suppress(OSError):
             stale_pyi.unlink()
+    keep_server_stubs = {"_url_for.pyi", "_route_params.pyi"}
     for extra_pyi in server_stub_dir.glob("*.pyi"):
-        if extra_pyi.name != "_url_for.pyi":
+        if extra_pyi.name not in keep_server_stubs:
             with suppress(OSError):
                 extra_pyi.unlink()
     return stub_pkg
@@ -764,5 +869,86 @@ def _render_url_for_stub(
         if use_overload:
             lines.append("@overload")
         lines.append(sig)
+    lines.append("")
+    return "\n".join(lines)
+
+
+_MAPPING_RESERVED = frozenset({"get", "items", "keys", "values"})
+
+
+def _render_route_params_stub(
+    source: RouteTree | Sequence[str],
+    project_root: Path,
+    *,
+    excluded_inputs: AbstractSet[str] = frozenset(),
+) -> str:
+    if isinstance(source, RouteTree):
+        page_ids = sorted(rid for rid in source.nodes if not rid.endswith(")"))
+    else:
+        page_ids = [rid for rid in source if not rid.endswith(")")]
+
+    renderer = _StubTypeRenderer(project_root)
+    renderer.abc_imports.update({"Iterator", "Mapping"})
+    renderer.typing_imports.add("Any")
+
+    param_types: dict[str, list[str]] = {}
+
+    def record(name: str, rendered_type: str) -> None:
+        if not name.isidentifier() or keyword.iskeyword(name) or name in _MAPPING_RESERVED or name.startswith("_"):
+            return
+        bucket = param_types.setdefault(name, [])
+        for part in (p.strip() for p in rendered_type.split("|")):
+            if part and part != "None" and part not in bucket:
+                bucket.append(part)
+
+    for rid in page_ids:
+        info = (
+            _collect_route_inputs(source, rid, excluded_inputs=excluded_inputs)
+            if isinstance(source, RouteTree)
+            else _collect_basic_route_inputs(rid)
+        )
+        if info.invalid_path:
+            continue
+        for name, tp in info.path_params:
+            inner = _unwrap_optional(tp)
+            rendered = "str" if inner is _EMPTY or inner is Any else renderer.render(inner)
+            record(name, rendered)
+        if info.has_rest:
+            inner = _unwrap_optional(info.rest_type)
+            origin = get_origin(inner)
+            if origin is Annotated:
+                inner = get_args(inner)[0]
+                origin = get_origin(inner)
+            elem: Any = _EMPTY
+            if origin in (list, set, frozenset, tuple, Sequence, Iterable):
+                args = get_args(inner)
+                elem = args[0] if args else _EMPTY
+            elif inner not in (_EMPTY, Any, list, set, frozenset, tuple, Sequence, Iterable):
+                elem = inner
+            elem_str = "str" if elem is _EMPTY or elem is Any else renderer.render(elem)
+            record("rest", f"list[{elem_str}]")
+
+    lines: list[str] = []
+    if renderer.abc_imports:
+        lines.append(f"from collections.abc import {', '.join(sorted(renderer.abc_imports))}")
+    if renderer.typing_imports:
+        lines.append(f"from typing import {', '.join(sorted(renderer.typing_imports))}")
+    for mod_name in sorted(renderer.imports):
+        specs = [
+            f"{sym} as {alias}" if sym != alias else sym for sym, alias in sorted(renderer.imports[mod_name].items())
+        ]
+        lines.append(f"from {mod_name} import {', '.join(specs)}")
+    lines.append("")
+    lines.append("def register_known_path_params(names: set[str] | frozenset[str]) -> None: ...")
+    lines.append("")
+    lines.append("class RouteParams(Mapping[str, Any]):")
+    lines.append("    def __init__(self, data: Mapping[str, Any] = ...) -> None: ...")
+    for name in sorted(param_types):
+        merged = " | ".join(param_types[name])
+        lines.append("    @property")
+        lines.append(f"    def {name}(self) -> {merged} | None: ...")
+    lines.append("    def __getitem__(self, key: str) -> Any: ...")
+    lines.append("    def __iter__(self) -> Iterator[str]: ...")
+    lines.append("    def __len__(self) -> int: ...")
     lines.append("")
     return "\n".join(lines)

@@ -194,6 +194,7 @@ class RootContainer(html.Div):
         container = {"type": CONTAINER_TYPE, "index": "root"}
         location = "dash-router-location"
         committed_store = "dash-router-committed-store"
+        nav_store = "dash-router-nav-store"
 
     def __init__(self, initial_children: Any = None, *, keep_mounted: bool = False, **kwargs: Any) -> None:
         """Top-level router mount point. Wrap with :class:`Morph` or :class:`Transition` to animate root swaps."""
@@ -206,6 +207,7 @@ class RootContainer(html.Div):
                     keepMounted=keep_mounted,
                 ),
                 dcc.Store(id=self.ids.committed_store, data=None),
+                dcc.Store(id=self.ids.nav_store, data=None),
             ],
             id=self.ids.wrapper,
             disable_n_clicks=True,

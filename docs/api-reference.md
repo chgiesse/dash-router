@@ -37,6 +37,7 @@ Each navigation is one plain callback. Its `loading.py` boundaries and generator
 | `tree` | The `RouteTree`. `tree.nodes` maps node ids to `RouteNode`. |
 | `match(url, extra_inputs=None)` | The `MatchedTree` for a URL, or `None` if not found. |
 | `plan(old_url, new_url, extra_inputs=None, prev_extra_inputs=None)` | The `TransitionPlan` of a navigation. |
+| `add_guard(guard)` | Register an optional server-side route guard (`(url) -> Component \| None`) checked before rendering navigations and redirects. |
 
 ## `RouteConfig`
 
@@ -85,7 +86,7 @@ Defining both the role name and `layout` in the same file raises `RouteConfigCon
 
 | Class | Passed to layouts as | Notes |
 | --- | --- | --- |
-| `RootContainer(initial_children=None, *, keep_mounted=False)` | — | Put once in `app.layout`. Wrap with `Morph(...)` or `Transition(...)` to animate top-level and `is_root=True` route swaps. `RootContainer.ids` holds `location`, `container`, `wrapper`, and `committed_store`. |
+| `RootContainer(initial_children=None, *, keep_mounted=False)` | — | Put once in `app.layout`. Wrap with `Morph(...)` or `Transition(...)` to animate top-level and `is_root=True` route swaps. `RootContainer.ids` holds `location`, `container`, `wrapper`, `committed_store`, and `nav_store`. |
 | `ChildContainer(layout=None, parent_id="/", active=None, base=None, *, keep_mounted=False)` | `children` | `.props.active` is the active child's URL segment. `.props.base` is the browser path of the parent, for example `/orders/1003`. `keep_mounted=True` (from `RouteConfig(keep_mounted=True)` on the parent) holds previous child DOM during lazy loads. Id: `ChildContainer.ids.container(parent_node_id)`. |
 | `SlotContainer(layout=None, parent_id="/", slot_name="", active=None, base=None, *, keep_mounted=False)` | the slot's name | `.props.active` is the slot's active child segment (route-branching slots) or the slot name (passive slots), `None` when the slot is in default mode. `.props.base` is the browser path of the parent. `keep_mounted=True` (from `RouteConfig(keep_mounted=True)` on the slot's `page.py`) holds previous slot DOM while a lazy reload resolves. Id: `SlotContainer.ids.container(parent_node_id, slot_name)`. |
 | `LazyContainer(layout=None, lazy_key="", *, route=None)` | — | Holds a deferred subtree (a `loading.py` boundary or a generator layout) during navigation, signals `dash-router:lazy-ready` when resolved, and flushes pending morphs. `layout` is its skeleton (or `None`). `route` is the `data-route` payload `{node_id, url, extra?}` that its stream loads. The router creates these. |
@@ -115,10 +116,13 @@ Dash components for navigation, URL state, transitions, and shared-element morph
 
 | Name | Signature | Meaning |
 | --- | --- | --- |
-| `navigate` | `navigate(url: str \| Url) -> None` | Navigate from any server callback ([details](navigation.md#navigate-from-a-callback)). |
+| `redirect_callback` | `@redirect_callback(*deps, **kwargs)` | Register a server callback whose returned URL (`str \| Url \| Redirect`) routes and updates the browser URL in a single request ([details](navigation.md#single-request-redirects-redirect_callback)). |
+| `Redirect` | `Redirect(url: str \| Url, history: "push" \| "replace" = "push")` | Return wrapper for `@redirect_callback` when `replaceState` history mode is needed. |
+| `navigate` | `navigate(url: str \| Url) -> None` | Navigate from any server callback via a second roundtrip ([details](navigation.md#imperative-navigateurl)). |
 | `url_for` | `url_for(route_id, params_or_model=None, **params) -> str` | Build a path (and query string) from a node id, path params, and declared query params/models. |
 | `get_current_url` | `get_current_url(strict=False) -> Url` | The URL of the page that sent the current callback request ([details](navigation.md#reading-the-current-url)). |
-| `Url` | `Url(pathname="/", search={})` | Immutable URL. `Url.parse(href)`, `to(pathname)`, `set_param`, `remove_param`, `update_params`, `clear_query`, `to_href()`. |
+| `Url` | `Url(pathname="/", search={})` | Immutable URL with `.params` (`RouteParams`), `.route_id`, `Url.parse(href)`, `to(pathname)`, `set_param`, `remove_param`, `update_params`, `clear_query`, `to_href()`. |
+| `RouteParams` | `Mapping[str, Any]` | Matched route path parameters on `Url.params` with both typed attribute access (`url.params.order_id`) and mapping access. |
 
 ## Testing
 
