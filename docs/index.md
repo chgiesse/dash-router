@@ -21,6 +21,7 @@ It is built on Dash's own backend wrapper (`app.backend`) and runs on Quart or F
 | Navigation helpers | `navigate`, `url_for` and `Url` work with `dcc.Link`, `dmc.Anchor`, and `dmc.NavLink`. | [Navigation](navigation.md) |
 | Transitions & morphs | Wrap slots, child routes, or `RootContainer` with `Transition` and `Morph` (`morph` / `morph.group()`). | [Transitions and streaming](transitions.md#view-transitions-transition) |
 | Query state without callbacks | `UrlParam` and `UrlCommit` sync a control with a query parameter, in the browser. | [Query parameters](query-params.md#urlparam-and-urlcommit) |
+| Lifecycle hooks & guards | `before_navigate`, `before_node`, `on_error`, `after_navigate`, per-route `guard`, `Deny` / `Redirect`, and `resolve_meta`. | [Hooks, guards, and introspection](hooks-and-guards.md) |
 | Page titles | `title` in `RouteConfig`, set from the server together with the navigation. | [Navigation](navigation.md#page-titles) |
 | Route tests | Test `(old_url, new_url) -> rendered segments` without a server or browser. | [Testing routes](testing.md) |
 
@@ -112,6 +113,7 @@ Any other `.py` file in a route folder (for example `models.py`) is not a route,
 6. [Query parameters](query-params.md): typed parameters, Pydantic models, subscriptions, extra routing inputs.
 7. [Navigation](navigation.md): links, `UrlSegment`, `navigate`, `url_for`, `Url`, page titles.
 8. [Transitions and streaming](transitions.md): what happens during a navigation, and when loading states appear.
-9. [Testing routes](testing.md): `RouteTester` and inline route specs.
-10. [API reference](api-reference.md): every public class and function.
-11. [Troubleshooting](troubleshooting.md): common mistakes and how to spot them.
+9. [Hooks, guards, and introspection](hooks-and-guards.md): lifecycle hooks, per-route guards, `Deny` / `Redirect`, metadata inheritance, and performance profile.
+10. [Testing routes](testing.md): `RouteTester` and inline route specs.
+11. [API reference](api-reference.md): every public class and function.
+12. [Troubleshooting](troubleshooting.md): common mistakes and how to spot them.
