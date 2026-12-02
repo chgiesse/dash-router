@@ -41,6 +41,29 @@ def page(children: ChildContainer, order_id: int, **_):
 
 The tabs and the content are two different things: the tab bar lives in the parent (`page.py`), and the content box is the child route (`summary/`, `timeline/`, `notes/`). The showcase's order detail (`pages/orders/[order_id]/page.py`) does this, and `pages/edge-cases/tabs-segment/` is a minimal case.
 
+## Modals in the URL: `RouteOverlay`
+
+`RouteOverlay` opens a modal, drawer, or floating window while the URL points beneath a route. The overlay's content is a child route, so a refresh or a shared link reopens it:
+
+```python
+from dash_router import ChildContainer, RouteOverlay
+
+
+def page(children: ChildContainer, order_id: int, **_):
+    modal = dmc.Modal(dmc.Box(children), title="Refund", size="lg")
+    return dmc.Card([order_summary(), RouteOverlay(modal, children)])
+```
+
+- Path mode: `container` is the `ChildContainer` (or `SlotContainer`) of the overlay's child route. Its `props.base` is the parent path, and the overlay is open while the URL has a segment beneath it (`/orders/1003/refund`). `base=` replaces the container's base.
+- Closing the overlay (X, backdrop, Escape) navigates to `base`, keeping the query string. `keep_query=False` drops it. `clear=["tab"]` removes other query params on close.
+- Query-param mode: set `config = RouteConfig(param="assessment")` on a slot's `page.py` so the slot only matches (and runs its `api.py`, `loading.py`, and `page.py`) while `?assessment=...` is present and non-blank. Pass the `SlotContainer` to `RouteOverlay(modal, assessment)` and it infers `param` automatically (or pass `param="assessment"` explicitly when used without a `SlotContainer`). Closing removes the param (and `clear`). `param=` and `base=` cannot be combined.
+- Overlay shell in `RouteConfig`: set `overlay=lambda c: dmc.Drawer(c, ...)` (or a component class like `overlay=ReviewPanel`) on a slot's `RouteConfig` to wrap its `SlotContainer` for the parent, or on a parent route's `RouteConfig` to wrap its `ChildContainer` (`children`). DashRouter wraps the result in `RouteOverlay(shell, container)` automatically (return a `RouteOverlay` directly when you want custom options like `close_duration`, `clear`, or `history`). When `container` is provided and the shell has no `id`, `RouteOverlay` automatically assigns a deterministic `id` (`dash-router-overlay:<container_index>`) so Dash mounts it in its own wrapper and toggling `opened` does not re-render the parent container.
+- The overlay opens together with the router's committed navigation response (just like every other route): without `loading.py` it waits until the content is ready; with `loading.py` it opens with the skeleton and streams the content in.
+- The initial state comes from the container: the overlay is open when its child route is active. `prop=` names the boolean prop that opens the component (default `"opened"`), and `history="replace"` closes without a history entry.
+- `close_duration` (default `250` ms) keeps the outgoing child content on screen while the overlay animates closed, so a modal does not empty out before it fades. The DOM hold reuses the same mechanism as `keep_mounted`. Set `close_duration=0` to swap the content at once.
+
+A `SlotContainer` works the same way: pass it as `container` for an overlay rendered from a parallel slot (`panel_/`).
+
 ## Navigate from a callback
 
 ```python

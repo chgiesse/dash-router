@@ -76,7 +76,7 @@ def test_dash_router_registers_query_keys_to_filter_domain_models():
     DashRouter.from_spec(
         {
             "orders": {
-                "[order_id]": {
+                "_order_id_": {
                     "layout": lambda order_id, status="all", **_: None,
                 }
             }
@@ -140,7 +140,7 @@ def test_auto_stub_generation_reload_and_idempotency(tmp_path: Path):
         """,
     )
     _write(
-        pages / "orders" / "(listing)" / "page.py",
+        pages / "orders" / "listing_" / "page.py",
         """
         from dash import html
         from models import OrderFilters
@@ -150,7 +150,7 @@ def test_auto_stub_generation_reload_and_idempotency(tmp_path: Path):
         """,
     )
     _write(
-        pages / "orders" / "[order_id]" / "page.py",
+        pages / "orders" / "_order_id_" / "page.py",
         """
         from dash import html
 
@@ -159,7 +159,7 @@ def test_auto_stub_generation_reload_and_idempotency(tmp_path: Path):
         """,
     )
     _write(
-        pages / "docs" / "[__rest]" / "page.py",
+        pages / "docs" / "_rest_" / "page.py",
         """
         from dash import html
 
@@ -200,7 +200,7 @@ def test_auto_stub_generation_reload_and_idempotency(tmp_path: Path):
 
         # Adding a new route and calling reload() updates the stub automatically.
         _write(
-            pages / "reports" / "[report_id]" / "page.py",
+            pages / "reports" / "_report_id_" / "page.py",
             """
             from dash import html
 
@@ -229,7 +229,7 @@ def test_from_spec_does_not_generate_stubs_by_default(tmp_path: Path, monkeypatc
 def test_unimportable_slot_model_falls_back_to_structural_protocol(tmp_path: Path):
     pages = tmp_path / "pages"
     _write(
-        pages / "orders" / "(listing)" / "models.py",
+        pages / "orders" / "list-ing_" / "models.py",
         """
         from enum import Enum
         from pydantic import BaseModel
@@ -253,7 +253,7 @@ def test_unimportable_slot_model_falls_back_to_structural_protocol(tmp_path: Pat
         """,
     )
     _write(
-        pages / "orders" / "(listing)" / "page.py",
+        pages / "orders" / "list-ing_" / "page.py",
         """
         from dash import html
         from .models import SlotFilters
@@ -265,11 +265,58 @@ def test_unimportable_slot_model_falls_back_to_structural_protocol(tmp_path: Pat
 
     DashRouter(pages_folder=pages)
     stub = (tmp_path / "typings" / "dash_router-stubs" / "server" / "_url_for.pyi").read_text(encoding="utf-8")
-    # `(listing)` is not a valid Python package name, so we must not emit `from pages.orders.listing.models ...`.
-    assert "listing.models" not in stub
+    # `list-ing_` is not a valid Python package name, so we must not emit `from pages.orders.list_ing.models ...`.
+    assert "list_ing.models" not in stub
     assert "class _QueryModel_SlotFilters(Protocol):" in stub
     assert "Enum | Literal['mine', 'team']" in stub
     assert "limit: int | None = ..." in stub
+
+
+def test_stub_imports_models_from_slot_folder_directly(tmp_path: Path):
+    pages = tmp_path / "pages"
+    _write(pages / "page.py", "def layout(children=None, **_):\n    return children\n")
+    _write(
+        pages / "orders" / "page.py",
+        """
+        from dash import html
+
+        def layout(children=None, **_):
+            return html.Div(children)
+        """,
+    )
+    _write(
+        pages / "orders" / "table_" / "models.py",
+        """
+        from pydantic import BaseModel
+
+        class TableFilters(BaseModel):
+            page: int = 1
+        """,
+    )
+    _write(
+        pages / "orders" / "table_" / "page.py",
+        """
+        from dash import html
+        from .models import TableFilters
+
+        def page(filters: TableFilters, **_):
+            return html.Div(str(filters.page))
+        """,
+    )
+
+    sys.path.insert(0, str(tmp_path))
+    try:
+        DashRouter(pages_folder=pages)
+        stub = (tmp_path / "typings" / "dash_router-stubs" / "server" / "_url_for.pyi").read_text(encoding="utf-8")
+    finally:
+        if str(tmp_path) in sys.path:
+            sys.path.remove(str(tmp_path))
+        for mod_name in [m for m in sys.modules if m == "pages" or m.startswith("pages.")]:
+            sys.modules.pop(mod_name, None)
+
+    assert "from pages.orders.table_.models import TableFilters" in stub
+    assert "_QueryModel_" not in stub
+    assert "class _QueryModel_TableFilters" not in stub
 
 
 def test_basedpyright_validates_generated_stubs(tmp_path: Path):
@@ -312,7 +359,7 @@ def test_basedpyright_validates_generated_stubs(tmp_path: Path):
         """,
     )
     _write(
-        pages / "orders" / "(listing)" / "page.py",
+        pages / "orders" / "listing_" / "page.py",
         """
         from dash import html
         from models import OrderFilters
@@ -322,7 +369,7 @@ def test_basedpyright_validates_generated_stubs(tmp_path: Path):
         """,
     )
     _write(
-        pages / "orders" / "[order_id]" / "page.py",
+        pages / "orders" / "_order_id_" / "page.py",
         """
         from dash import html
 
@@ -331,7 +378,7 @@ def test_basedpyright_validates_generated_stubs(tmp_path: Path):
         """,
     )
     _write(
-        pages / "docs" / "[__rest]" / "page.py",
+        pages / "docs" / "_rest_" / "page.py",
         """
         from dash import html
 
@@ -440,7 +487,7 @@ def test_basedpyright_validates_generated_stubs(tmp_path: Path):
 def test_url_for_and_match_roundtrip_special_path_chars():
     from dash_router import DashRouter, Url, url_for
 
-    router = DashRouter.from_spec({"tickets": {"[id]": {}}, "docs": {"[__rest]": {}}})
+    router = DashRouter.from_spec({"tickets": {"_id_": {}}, "docs": {"_rest_": {}}})
 
     built = url_for("tickets/[id]", id="a/b?c=1#x")
     assert built == "/tickets/a%2Fb%3Fc%3D1%23x"
@@ -475,11 +522,11 @@ def test_is_root_skips_ancestor_query_params_in_url_for_stubs(tmp_path: Path):
             "risk-management": {
                 "inputs": ["tab"],
                 "report-runner": {
-                    "(table)": {"inputs": ["page", "page_size"]},
-                    "[party_id]": {
+                    "table_": {"inputs": ["page", "page_size"]},
+                    "_party_id_": {
                         "is_root": True,
                         "inputs": ["scenario"],
-                        "(stepper)": {"inputs": ["step_mode"]},
+                        "stepper_": {"inputs": ["step_mode"]},
                         "fetch-data": {"inputs": ["filter_text"]},
                     },
                 },
@@ -527,7 +574,7 @@ def test_url_for_stub_query_param_order_is_deterministic(tmp_path: Path):
     tree = RouteTree.from_spec(
         {
             "/": {"accepts_children": True},
-            "items": {"[party_id]": {"layout": page}},
+            "items": {"_party_id_": {"layout": page}},
         }
     )
 

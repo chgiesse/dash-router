@@ -4,6 +4,8 @@ import {
     MorphCommitToken,
     MorphContext,
     MorphController,
+    OverlayContext,
+    OverlayController,
     TransitionContext,
     TransitionController,
 } from './contexts';
@@ -36,14 +38,26 @@ export interface RouteContainerProps {
 interface InternalRouteContainerProps extends RouteContainerProps {
     _morphCtx: MorphController | null;
     _transitionCtx: TransitionController | null;
+    _overlayCtx: OverlayController | null;
 }
 
 interface RouteContainerSnapshot {
     keepExistingHold?: boolean;
     holdClone?: HTMLElement;
+    closeClone?: HTMLElement;
+    closeDuration?: number;
     prevHeight?: number;
     transitionSnapshot?: TransitionSnapshot | null;
     morphToken?: MorphCommitToken | null;
+}
+
+function isEmptyChildren(children: React.ReactNode): boolean {
+    return (
+        children === null ||
+        children === undefined ||
+        children === false ||
+        (Array.isArray(children) && children.length === 0)
+    );
 }
 
 /**
@@ -65,9 +79,13 @@ class RouteContainerBase extends React.Component<InternalRouteContainerProps> {
     private holding = false;
     private pendingMorphToken: MorphCommitToken | null = null;
     private savedPosition: string | null = null;
+    private savedHeight: string | null = null;
+    private savedOverflow: string | null = null;
     private dimTimer: ReturnType<typeof setTimeout> | null = null;
     private safetyTimer: ReturnType<typeof setTimeout> | null = null;
     private activeTransition: TransitionHandle | null = null;
+    private holdTimeoutMs = HOLD_SAFETY_MS;
+    private holdOnTimeout: 'reveal' | 'cleanup' = 'reveal';
 
     componentDidMount(): void {
         this.rootRef.current?.addEventListener(LAZY_READY_EVENT, this.onLazyReady as EventListener);
@@ -94,6 +112,22 @@ class RouteContainerBase extends React.Component<InternalRouteContainerProps> {
         if (!root || !content) return null;
 
         const visible = hasVisibleContent(content);
+
+        const overlayCtx = this.props._overlayCtx;
+        const closeDuration = overlayCtx?.getCloseDuration() ?? 0;
+        if (
+            overlayCtx &&
+            overlayCtx.isClosing() &&
+            visible &&
+            isEmptyChildren(this.props.children) &&
+            closeDuration > 0 &&
+            !hasPendingLazyChild(content)
+        ) {
+            const prevHeight = root.getBoundingClientRect().height;
+            const closeClone = cloneContentElement(root, content);
+            return { closeClone, prevHeight, closeDuration };
+        }
+
         const morphToken = visible && this.props._morphCtx ? this.props._morphCtx.beforeSwap() : null;
 
         // If the previous child itself never finished resolving its initial skeleton,
@@ -132,11 +166,24 @@ class RouteContainerBase extends React.Component<InternalRouteContainerProps> {
         const incomingLazy = hasPendingLazyChild(content);
 
         if (snapshot?.keepExistingHold) {
-            if (incomingLazy) {
+            if (this.holdOnTimeout === 'cleanup') {
+                if (!this.isClosingEmpty()) {
+                    this.cleanupHold();
+                }
+            } else if (incomingLazy) {
                 this.resetSafetyTimer();
-            } else {
+            } else if (!this.isClosingEmpty()) {
                 this.revealHeldContent();
             }
+            return;
+        }
+
+        if (snapshot?.closeClone) {
+            this.startHold(root, content, snapshot.closeClone, snapshot.prevHeight || 0, {
+                dim: false,
+                timeoutMs: snapshot.closeDuration,
+                onTimeout: 'cleanup',
+            });
             return;
         }
 
@@ -177,14 +224,23 @@ class RouteContainerBase extends React.Component<InternalRouteContainerProps> {
         this.revealHeldContent();
     };
 
+    /** True while an enclosing `RouteOverlay` is closing and the new children are empty. */
+    private isClosingEmpty(): boolean {
+        return Boolean(this.props._overlayCtx?.isClosing()) && isEmptyChildren(this.props.children);
+    }
+
     private startHold(
         root: HTMLElement,
         content: HTMLElement,
         clone: HTMLElement,
-        prevHeight: number
+        prevHeight: number,
+        opts: { dim?: boolean; timeoutMs?: number; onTimeout?: 'reveal' | 'cleanup' } = {}
     ): void {
+        const { dim = true, timeoutMs = HOLD_SAFETY_MS, onTimeout = 'reveal' } = opts;
         this.cleanupHold();
         this.holding = true;
+        this.holdTimeoutMs = timeoutMs;
+        this.holdOnTimeout = onTimeout;
         this.ensurePositioned(root);
         if (prevHeight > 0) {
             root.style.height = `${prevHeight}px`;
@@ -211,14 +267,14 @@ class RouteContainerBase extends React.Component<InternalRouteContainerProps> {
         root.appendChild(clone);
         this.overlay = clone;
 
-        if (!prefersReducedMotion()) {
+        if (dim && !prefersReducedMotion()) {
             this.dimTimer = setTimeout(() => {
                 this.dimTimer = null;
                 if (this.overlay) {
                     this.overlay.style.opacity = HOLD_DIM_OPACITY;
                 }
             }, HOLD_DIM_DELAY_MS);
-        } else {
+        } else if (dim) {
             clone.style.opacity = HOLD_DIM_OPACITY;
         }
 
@@ -260,6 +316,8 @@ class RouteContainerBase extends React.Component<InternalRouteContainerProps> {
     private ensurePositioned(root: HTMLElement): void {
         if (this.savedPosition === null) {
             this.savedPosition = root.style.position;
+            this.savedHeight = root.style.height;
+            this.savedOverflow = root.style.overflow;
         }
         if (getComputedStyle(root).position === 'static') {
             root.style.position = 'relative';
@@ -271,8 +329,14 @@ class RouteContainerBase extends React.Component<InternalRouteContainerProps> {
             root.style.position = this.savedPosition;
             this.savedPosition = null;
         }
-        root.style.overflow = '';
-        root.style.height = '';
+        if (this.savedOverflow !== null) {
+            root.style.overflow = this.savedOverflow;
+            this.savedOverflow = null;
+        }
+        if (this.savedHeight !== null) {
+            root.style.height = this.savedHeight;
+            this.savedHeight = null;
+        }
     }
 
     private resetContentStyles(content: HTMLElement): void {
@@ -300,8 +364,13 @@ class RouteContainerBase extends React.Component<InternalRouteContainerProps> {
         if (this.safetyTimer) clearTimeout(this.safetyTimer);
         this.safetyTimer = setTimeout(() => {
             this.safetyTimer = null;
-            if (this.holding) this.revealHeldContent();
-        }, HOLD_SAFETY_MS);
+            if (!this.holding) return;
+            if (this.holdOnTimeout === 'cleanup') {
+                this.cleanupHold();
+            } else {
+                this.revealHeldContent();
+            }
+        }, this.holdTimeoutMs);
     }
 
     private cancelTransition(): void {
@@ -339,13 +408,15 @@ class RouteContainerBase extends React.Component<InternalRouteContainerProps> {
                 {...passThrough}
             >
                 <div ref={this.contentRef} style={{ display: 'contents' }}>
-                    <MorphContext.Provider value={null}>
-                        <TransitionContext.Provider value={null}>
-                            <LazyTransitionContext.Provider value={_transitionCtx}>
-                                {children}
-                            </LazyTransitionContext.Provider>
-                        </TransitionContext.Provider>
-                    </MorphContext.Provider>
+                    <OverlayContext.Provider value={null}>
+                        <MorphContext.Provider value={null}>
+                            <TransitionContext.Provider value={null}>
+                                <LazyTransitionContext.Provider value={_transitionCtx}>
+                                    {children}
+                                </LazyTransitionContext.Provider>
+                            </TransitionContext.Provider>
+                        </MorphContext.Provider>
+                    </OverlayContext.Provider>
                 </div>
             </div>
         );
@@ -355,7 +426,15 @@ class RouteContainerBase extends React.Component<InternalRouteContainerProps> {
 export function RouteContainer(props: RouteContainerProps): React.ReactElement {
     const morphCtx = useContext(MorphContext);
     const transitionCtx = useContext(TransitionContext);
-    return <RouteContainerBase {...props} _morphCtx={morphCtx} _transitionCtx={transitionCtx} />;
+    const overlayCtx = useContext(OverlayContext);
+    return (
+        <RouteContainerBase
+            {...props}
+            _morphCtx={morphCtx}
+            _transitionCtx={transitionCtx}
+            _overlayCtx={overlayCtx}
+        />
+    );
 }
 
 interface InternalLazyContainerProps extends RouteContainerProps {

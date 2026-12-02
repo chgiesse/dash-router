@@ -31,6 +31,8 @@ class ContainerProps:
     active: str | None = None
     # Browser path of the parent node (e.g. "/orders/1003"); child URLs are `f"{base}/{segment}"`.
     base: str | None = None
+    # Query parameter activating a slot (`RouteConfig(param=...)`), if any.
+    param: str | None = None
 
 
 class ChildContainer(_GeneratedChildContainer):
@@ -70,19 +72,28 @@ class SlotContainer(_GeneratedSlotContainer):
         def container(parent_id: str, slot_name: str) -> dict[str, str]:
             return {"type": CONTAINER_TYPE, "index": f"{parent_id}-slot-{slot_name.strip('()')}"}
 
+    props: ContainerProps
+
     def __init__(
         self,
         layout: Any = None,
         parent_id: str = "/",
         slot_name: str = "",
+        active: str | None = None,
+        base: str | None = None,
         *,
+        param: str | None = None,
         keep_mounted: bool = False,
+        style: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> None:
+        self.props = ContainerProps(active=active, base=base, param=param)
+        merged_style = {"height": "100%", **(style or {})}
         super().__init__(
             children=layout,
             id=self.ids.container(parent_id, slot_name),
             keepMounted=keep_mounted,
+            style=merged_style,
             **kwargs,
         )
 
@@ -101,12 +112,20 @@ class LazyContainer(_GeneratedLazyContainer):
         lazy_key: str = "",
         *,
         route: dict[str, Any] | None = None,
+        style: dict[str, Any] | None = None,
         **kwargs: Any,
     ) -> None:
         extra_props: dict[str, Any] = (
             {"data-route": json.dumps(route, separators=(",", ":"), sort_keys=True)} if route is not None else {}
         )
-        super().__init__(children=layout, id=self.ids.container(lazy_key), **extra_props, **kwargs)
+        merged_style = {"height": "100%", **(style or {})}
+        super().__init__(
+            children=layout,
+            id=self.ids.container(lazy_key),
+            style=merged_style,
+            **extra_props,
+            **kwargs,
+        )
 
 
 class Morph(_GeneratedMorph):

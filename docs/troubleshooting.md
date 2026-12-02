@@ -18,9 +18,9 @@ The node does not subscribe to that parameter. Only arguments declared in the no
 
 When a node re-renders, everything inside it renders again too. If a parent subscribes to a parameter that only one child needs, move the parameter to the child. Check with `router.plan(old, new).segments` or a `RouteTester` test.
 
-## A `[param]` in a slot matches the wrong URLs
+## A `_param_` in a slot matches the wrong URLs
 
-A bare `[param]` folder matches any single segment, including `segments` or `insights`. Inside slots, put a static folder in front: `(inspector)/accounts/[customer_id]` ([details](parallel-routes.md#put-a-static-prefix-in-front-of-param-in-slots)).
+A bare `_param_` folder matches any single segment, including `segments` or `insights`. Inside slots, put a static folder in front: `inspector_/accounts/_customer_id_` ([details](parallel-routes.md#put-a-static-prefix-in-front-of-param-in-slots)).
 
 ## A slot is empty after a navigation
 
@@ -28,7 +28,7 @@ A route slot has no route for this URL and no `default.py`. The slot renders emp
 
 ## A URL is "not found" although a slot seems to match it
 
-A URL is valid when the main branch matches it, or when at least one route slot matches it. A slot's own routes match only its own branch. Check the route folder names, and for `[param]` folders in slots, the static prefix ([details](parallel-routes.md#put-a-static-prefix-in-front-of-param-in-slots)).
+A URL is valid when the main branch matches it, or when at least one route slot matches it. A slot's own routes match only its own branch. Check the route folder names, and for `_param_` folders in slots, the static prefix ([details](parallel-routes.md#put-a-static-prefix-in-front-of-param-in-slots)).
 
 ## A layout receives a component instead of a query value
 
@@ -73,6 +73,10 @@ The router logs this once per node, on the `dash_router` logger, when a child ro
 
 The warning is only logged for a child that matched. Visiting `/edge-cases/omitted-child/sub?mode=blocked` in the showcase logs it once, because that layout hides its children on purpose to show the case.
 
+## An overlay or URL-synced control without an `id` does not update visually
+
+Under the patched Dash 4.5 `DashLite` renderer (`packages/dash`), components without an `id` do not subscribe to Redux directly and only re-render when their nearest ancestor with an `id` (`ownerPath`) re-renders. `RouteOverlay` avoids this by auto-assigning a deterministic `id` whenever a `container` is passed, and `useChildProp` falls back to bumping `ownerPath` for standalone ID-less children (`UrlParam(two_way=True)`, `UrlSegment`, standalone `RouteOverlay`). Give the component an explicit `id` if you want updates scoped strictly to that component without re-rendering its ancestor container.
+
 ## Startup errors
 
 | Error | Fix |
@@ -81,5 +85,5 @@ The warning is only logged for a child that matched. Visiting `/edge-cases/omitt
 | `RouteLayoutMissingError` | Define the role name in the named file (`page` in `page.py`, `loading` in `loading.py`, `error` in `error.py`, `default` in `default.py`; `layout` also works in any of them). |
 | `RouteConfigConflictError` | Remove either the `RouteConfig` field or the file (`loading.py`, `error.py`, `default.py`), or keep one of the role name and `layout` in a route file. |
 | `RouteTreeValidationError` | Fix `default_child` to name an existing child folder, remove children or slots from an `is_static` route, or move child routes out of a catch-all. |
-| `ValueError: ... already defines dynamic child` | A node has two `[param]` / `[__rest]` folders. Keep one, or put a static prefix in front of the other. |
+| `ValueError: ... already defines dynamic child` | A node has two `_param_` / `_rest_` folders. Keep one, or put a static prefix in front of the other. |
 

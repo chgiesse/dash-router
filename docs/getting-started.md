@@ -8,7 +8,7 @@
 - Pydantic 2
 - An async server: Quart or FastAPI. The router streams lazy boundaries and runs endpoints in parallel, which sync servers such as Flask cannot do.
 
-Add `dash-router` to a project with `uv add dash-router` (or install from source with `uv sync`).
+In this repository `dash-router` is a uv workspace package (`packages/dash-router`). Add it to a project with `uv add dash-router`, or run `uv sync` at the repository root.
 
 ## Wire the router into a Dash app
 
@@ -67,7 +67,7 @@ pages/
 │   └── page.py
 └── reports/
     ├── page.py
-    └── [report_id]/
+    └── _report_id_/
         └── page.py
 ```
 
@@ -111,7 +111,7 @@ def page(children: ChildContainer, **_):
 ```
 
 ```python
-# pages/reports/[report_id]/page.py
+# pages/reports/_report_id_/page.py
 from dash import html
 
 
@@ -131,14 +131,14 @@ Try these URLs:
 | `/reports/2` -> `/reports/3` | only `reports/[report_id]` |
 | `/nope` | the 404 layout |
 
-`/reports` shows the *omitted* state of `[report_id]` (`report_id=None`). You can also put a `default.py` inside `[report_id]/` to render a separate empty state without handling `None` in `page.py` ([routing](routing.md#omitted-parameters)).
+`/reports` shows the *omitted* state of `[report_id]` (`report_id=None`). You can also put a `default.py` inside `_report_id_/` to render a separate empty state without handling `None` in `page.py` ([routing](routing.md#omitted-parameters)).
 
 Always end layout signatures with `**_` (or `**kwargs`). The router passes everything the node can see (path variables, query values, slots, `data`), and only keeps the arguments a function accepts when it has no `**kwargs`. Adding `**_` keeps layouts working when you add query parameters later.
 
 ## Add data, a skeleton and an error boundary
 
 ```text
-pages/reports/[report_id]/
+pages/reports/_report_id_/
 ├── api.py
 ├── loading.py
 ├── error.py
@@ -193,4 +193,3 @@ router = DashRouter(app, pages_folder=APP_DIR / "pages", not_found_layout=not_fo
 
 - [Routes and URLs](routing.md) explains how folders map to URLs.
 - [Layouts and containers](layouts.md) explains what a layout receives.
-- The Northwind Ops showcase in `examples/showcase` is a complete app to read alongside these docs.

@@ -130,12 +130,12 @@ def test_endpoint_without_var_kwargs_and_isolated_error_boundaries():
     tester = RouteTester.from_spec(
         {
             "projects": {
-                "[team_id]": {
-                    "(healthy)": {
+                "_team_id_": {
+                    "healthy_": {
                         "endpoint": strict_ok_endpoint,
                         "layout": lambda data: html.Div(data, id="healthy-slot"),
                     },
-                    "(broken)": {
+                    "broken_": {
                         "endpoint": failing_endpoint,
                         "layout": lambda data: html.Div(data, id="broken-slot"),
                         "error": custom_error_layout,
@@ -165,12 +165,12 @@ def test_streaming_lazy_boundaries_and_parallel_endpoints():
     router = DashRouter.from_spec(
         {
             "dashboard": {
-                "(ranks)": {
+                "ranks_": {
                     "loading": html.Div("Loading ranks..."),
                     "endpoint": slow_slot_a,
                     "layout": lambda data: html.Div(data),
                 },
-                "(revenue)": {
+                "revenue_": {
                     "loading": lambda: html.Div("Loading revenue..."),
                     "endpoint": slow_slot_b,
                     "layout": lambda data: html.Div(data),
@@ -566,7 +566,7 @@ def test_render_patches_filters_extra_to_the_names_declared_by_the_lazy_subtree(
                 "inputs": ["period"],
                 "loading": html.Div("spin"),
                 "layout": lambda **_: html.Div("reports"),
-                "(side)": {"inputs": ["tab"], "layout": lambda **_: html.Div("side")},
+                "side_": {"inputs": ["tab"], "layout": lambda **_: html.Div("side")},
             },
         }
     )
@@ -679,8 +679,8 @@ def test_render_lazy_closes_the_generator_when_the_stream_is_closed():
     router = DashRouter.from_spec(
         {
             "orders": {
-                "(feed)": {"layout": slot_gen},
-                "[id]": {},
+                "feed_": {"layout": slot_gen},
+                "_id_": {},
             }
         }
     )
@@ -978,9 +978,9 @@ def test_keep_mounted_propagates_from_route_config_to_slot_and_child_containers(
         {
             "reports": {
                 "keep_mounted": True,
-                "(table)": {"keep_mounted": True, "loading": True},
-                "(summary)": {"loading": True},
-                "[report_id]": {},
+                "table_": {"keep_mounted": True, "loading": True},
+                "summary_": {"loading": True},
+                "_report_id_": {},
             }
         }
     )

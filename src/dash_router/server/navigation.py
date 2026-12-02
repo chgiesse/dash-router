@@ -239,10 +239,14 @@ def _active_route_nodes(
     seen_ids: set[str] = set()
     if matched_tree is not None:
         for matched in matched_tree.root.walk():
+            node = tree.nodes[matched.node_id]
             if matched.mode == "empty":
+                if node.param is not None:
+                    seen_ids.add(matched.node_id)
+                    active.append((node, "page", False))
                 continue
             seen_ids.add(matched.node_id)
-            active.append((tree.nodes[matched.node_id], matched.mode, matched.omitted))
+            active.append((node, matched.mode, matched.omitted))
     # Ancestors skipped by an `is_root=True` route are never rendered with it (the root shell is
     # already part of the matched tree).
     root_idx = max((i for i, anc in enumerate(ancestors) if anc.is_root), default=0)

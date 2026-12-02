@@ -9,13 +9,13 @@ def test_tickets_nested_slots_and_incremental_transitions():
     tester = RouteTester.from_spec(
         {
             "tickets": {
-                "[ticket_id]": {
-                    "(detail)": {
-                        "(summary)": {},
+                "_ticket_id_": {
+                    "detail_": {
+                        "summary_": {},
                     },
-                    "(activity)": {
+                    "activity_": {
                         "inputs": ["filter"],
-                        "(comments)": {},
+                        "comments_": {},
                     },
                 },
             },
@@ -80,8 +80,8 @@ def test_no_sibling_path_var_leakage_into_passive_slots():
         {
             "sales": {
                 "invoices": {
-                    "(overview)": {},
-                    "[invoice_id]": {
+                    "overview_": {},
+                    "_invoice_id_": {
                         "default_child": "items",
                         "items": {},
                         "positions": {},
@@ -134,13 +134,13 @@ def test_parallel_routes_in_slots_with_default_fallback():
                 "settings": {},
                 "billing": {},
                 "projects": {
-                    "[project_id]": {},
+                    "_project_id_": {},
                 },
-                "(inspector)": {
+                "inspector_": {
                     "default": True,
                     "settings": {},
                     "projects": {
-                        "[project_id]": {},
+                        "_project_id_": {},
                     },
                 },
             },
@@ -230,7 +230,7 @@ def test_unmatched_parallel_slot_without_default_renders_empty():
                 "settings": {},
                 "billing": {},
                 "audit": {},
-                "(inspector)": {
+                "inspector_": {
                     # No `default` layout!
                     "settings": {},
                 },
@@ -287,11 +287,11 @@ def test_slot_only_subnavigation_without_main_children():
     tester = RouteTester.from_spec(
         {
             "dashboard": {
-                "(left)": {
+                "left_": {
                     "overview": {},
                     "metrics": {},
                 },
-                "(right)": {},
+                "right_": {},
             },
         }
     )
@@ -351,9 +351,9 @@ def test_catch_all_transitions_and_default_mode(
 ):
     tree_spec = {
         "projects": {
-            "[team_id]": {
+            "_team_id_": {
                 "files": {
-                    "[__rest]": {
+                    "_rest_": {
                         "default": True,
                     },
                 },
@@ -419,7 +419,7 @@ def test_persistent_root_shell_vs_static_routes():
 def test_unsubscribed_query_change_patches_nothing():
     from dash_router import DashRouter
 
-    router = DashRouter.from_spec({"tickets": {"(list)": {"inputs": ["page"]}, "[ticket_id]": {}}})
+    router = DashRouter.from_spec({"tickets": {"list_": {"inputs": ["page"]}, "_ticket_id_": {}}})
     assert router.plan("/tickets/7", "/tickets/7?unrelated=1").patches == []
     assert router.plan("/tickets/7", "/tickets/7?page=2").targets == [SlotContainer.ids.container("tickets", "list")]
 
@@ -432,7 +432,7 @@ def test_resolve_targets_lifts_missing_child_container_to_its_owner():
     from dash_router import DashRouter
     from dash_router.server.core.matcher import resolve_targets
 
-    router = DashRouter.from_spec({"orders": {"(list)": {}, "[order_id]": {}}})
+    router = DashRouter.from_spec({"orders": {"list_": {}, "_order_id_": {}}})
     plan = router.plan("/orders/1", "/orders/2")
     assert plan.targets == [ChildContainer.ids.container("orders")]
 
@@ -451,7 +451,7 @@ def test_resolve_targets_lifts_a_missing_chain_all_the_way_to_root():
     from dash_router import DashRouter
     from dash_router.server.core.matcher import resolve_targets
 
-    router = DashRouter.from_spec({"shop": {"orders": {"[order_id]": {"items": {}}}}})
+    router = DashRouter.from_spec({"shop": {"orders": {"_order_id_": {"items": {}}}}})
     plan = router.plan("/shop/orders/1/items", "/shop/orders/2/items")
     assert plan.targets == [ChildContainer.ids.container("shop/orders")]
 
@@ -470,11 +470,11 @@ def test_resolve_targets_drops_patches_covered_by_a_lifted_subtree():
         {
             "/": {
                 "accepts_children": True,
-                "(badge)": {"inputs": ["n"]},
+                "badge_": {"inputs": ["n"]},
             },
             "shop": {
-                "(side)": {"inputs": ["tab"]},
-                "orders": {"[order_id]": {}},
+                "side_": {"inputs": ["tab"]},
+                "orders": {"_order_id_": {}},
             },
         }
     )
@@ -502,7 +502,7 @@ def test_resolve_targets_drops_patches_covered_by_a_lifted_subtree():
 
 
 def test_literal_prefix_falls_back_to_dynamic_sibling():
-    tester = RouteTester.from_spec({"x": {"new": {}, "[id]": {"edit": {}}}})
+    tester = RouteTester.from_spec({"x": {"new": {}, "_id_": {"edit": {}}}})
 
     tester.assert_routes(None, "/x/new", expected=["x", "x/new"])
     res_new_edit = tester.assert_routes(
@@ -531,23 +531,23 @@ def test_is_root_child_breaks_out_of_ancestor_shells_and_keeps_subroutes():
             "/": {"accepts_children": True},
             "risk-management": {
                 "report-runner": {
-                    "(table)": {"inputs": ["page"]},
+                    "table_": {"inputs": ["page"]},
                     "settings": {},
-                    "[party_id]": {
+                    "_party_id_": {
                         "is_root": True,
                         "default_child": "fetch-data",
-                        "(stepper)": {},
+                        "stepper_": {},
                         "fetch-data": {"loading": True},
                         "risk-bearing-capacity": {},
                     },
                 },
             },
             "admin": {
-                "[section]": {},
+                "_section_": {},
                 "login": {"is_root": True},
             },
             "docs": {
-                "[__rest]": {"is_root": True},
+                "_rest_": {"is_root": True},
             },
         }
     )
@@ -628,8 +628,8 @@ def test_is_root_child_breaks_out_of_ancestor_shells_and_keeps_subroutes():
     with pytest.raises(RouteTreeValidationError, match="is_root=True.*is_static=True"):
         RouteTree.from_spec({"bad": {"is_root": True, "is_static": True}})
     with pytest.raises(RouteTreeValidationError, match="inside a slot"):
-        RouteTree.from_spec({"orders": {"(panel)": {"is_root": True}}})
+        RouteTree.from_spec({"orders": {"panel_": {"is_root": True}}})
     with pytest.raises(RouteTreeValidationError, match="inside a slot"):
-        RouteTree.from_spec({"orders": {"(panel)": {"sub": {"is_root": True}}}})
+        RouteTree.from_spec({"orders": {"panel_": {"sub": {"is_root": True}}}})
     with pytest.raises(RouteTreeValidationError, match="is_root=True.*default_child"):
         RouteTree.from_spec({"orders": {"default_child": "detail", "detail": {"is_root": True}}})

@@ -43,3 +43,13 @@ export const TransitionContext = React.createContext<TransitionController | null
 
 /** Passed one hop from a transitioned route container to its direct `LazyContainer` child. */
 export const LazyTransitionContext = React.createContext<TransitionController | null>(null);
+
+export interface OverlayController {
+    /** True when the enclosing RouteOverlay is closing/closed so clearing containers keep their DOM until close finishes. */
+    isClosing(): boolean;
+    /** Duration in ms to hold outgoing DOM while the overlay finishes closing. */
+    getCloseDuration(): number;
+}
+
+/** Provided by `<RouteOverlay>` to route containers inside it (propagates across React portals). */
+export const OverlayContext = React.createContext<OverlayController | null>(null);

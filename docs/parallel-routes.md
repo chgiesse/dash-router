@@ -1,22 +1,22 @@
 # Slots and parallel routes
 
-A folder named `(name)` is a **slot**. Slots render next to the node's `children`, in the same layout, and the parent receives each one as an argument named after the slot. A slot is a full node: it can have its own `page.py`, `api.py`, `loading.py`, `error.py`, nested slots and child routes.
+A folder named `name_` (node id `(name)`) is a **slot**. Slots render next to the node's `children`, in the same layout, and the parent receives each one as an argument named after the slot. A slot is a full node: it can have its own `page.py`, `api.py`, `loading.py`, `error.py`, nested slots and child routes.
 
 There are two kinds of slots, and the router tells them apart automatically:
 
 | Kind | The slot contains | It matches |
 | --- | --- | --- |
-| Passive slot | no child routes and no `[param]` folders (at any depth of nested slots) | whatever its parent matches. It always renders with its parent. |
-| Route slot (parallel route) | child routes or `[param]` folders | the URL on its own, independently of the parent's `children` |
+| Passive slot | no child routes and no `_param_` folders (at any depth of nested slots) | whatever its parent matches. It always renders with its parent. |
+| Route slot (parallel route) | child routes or `_param_` folders | the URL on its own, independently of the parent's `children` |
 
 ## Passive slots: independent panels on one page
 
 ```text
 pages/overview/
 ├── page.py
-├── (kpis)/      api.py · loading.py · page.py
-├── (revenue)/   api.py · loading.py · page.py
-└── (activity)/  api.py · loading.py · error.py · page.py
+├── kpis_/       api.py · loading.py · page.py
+├── revenue_/    api.py · loading.py · page.py
+└── activity_/   api.py · loading.py · error.py · page.py
 ```
 
 ```python
@@ -33,7 +33,7 @@ def page(children: ChildContainer, listing: SlotContainer, **_):
     return dmc.Grid([dmc.GridCol(listing, span=5), dmc.GridCol(children, span=7)])
 ```
 
-The slot is rendered at `/orders` and at `/orders/<id>` alike, so the list stays put while the empty state (`[order_id]/default.py`) or an order changes in `children`.
+The slot is rendered at `/orders` and at `/orders/<id>` alike, so the list stays put while the empty state (`_order_id_/default.py`) or an order changes in `children`.
 
 Why split a page into slots instead of one big layout:
 
@@ -54,21 +54,21 @@ pages/customers/
 ├── directory/page.py
 ├── segments/page.py
 ├── insights/page.py
-├── accounts/[customer_id]/        main branch: the customer's page
+├── accounts/_customer_id_/        main branch: the customer's page
 │   ├── api.py
 │   └── page.py
-├── (inspector)/
+├── inspector_/
 │   ├── page.py                    wrapper around the slot's own `children`
-│   ├── default.py                 shown when nothing in (inspector) matches
-│   └── accounts/[customer_id]/    the inspector's view of the same customer
+│   ├── default.py                 shown when nothing in inspector_ matches
+│   └── accounts/_customer_id_/    the inspector's view of the same customer
 │       ├── api.py
 │       ├── loading.py
 │       └── page.py
-└── (pinned)/                      no default.py
+└── pinned_/                       no default.py
     ├── page.py
     ├── directory/page.py
     ├── segments/page.py
-    └── accounts/[customer_id]/page.py
+    └── accounts/_customer_id_/page.py
 ```
 
 For `/customers/accounts/3` the remaining segments are `accounts/3`, and each branch matches them separately:
@@ -85,9 +85,9 @@ A URL is valid when the main branch matches it, or when at least one route slot 
 
 ## When a slot has no match
 
-For `/customers/segments`, `(inspector)` has no `segments` route. What renders in a route slot without a match:
+For `/customers/segments`, the `(inspector)` slot has no `segments` route. What renders in a route slot without a match:
 
-1. **`default.py`**, if the slot has one. `(inspector)/default.py` renders, for example, "Pick a customer".
+1. **`default.py`**, if the slot has one. `inspector_/default.py` renders, for example, "Pick a customer".
 2. Otherwise, **the slot renders empty.** It gets an empty container, and whatever it showed before is removed. Nothing is kept from an earlier URL.
 
 The URL itself is only "not found" when neither the main branch nor a route slot matches it.
@@ -98,17 +98,17 @@ Give a route slot a `default.py` if it should show something when its URL does n
 
 ## Put a static prefix in front of `[param]` in slots
 
-A `[param]` folder matches any single segment. Inside a route slot, a bare `(inspector)/[customer_id]/` would also match `/customers/segments` and `/customers/insights`, with `customer_id="segments"`. Put a fixed segment in front:
+A `_param_` folder matches any single segment. Inside a route slot, a bare `inspector_/_customer_id_/` would also match `/customers/segments` and `/customers/insights`, with `customer_id="segments"`. Put a fixed segment in front:
 
 ```text
-(inspector)/accounts/[customer_id]/    matches /customers/accounts/3 only
+inspector_/accounts/_customer_id_/    matches /customers/accounts/3 only
 ```
 
 URLs that do not start with `accounts/` then fall through to the slot's `default.py`.
 
 ## Do not name a slot like a query parameter
 
-Slot arguments and query values share the layout's keyword arguments. A slot named `(status)` hides a `?status=` query value from that layout. Pick slot names that no layout reads from the query string.
+Slot arguments and query values share the layout's keyword arguments. A slot folder named `status_` hides a `?status=` query value from that layout. Pick slot names that no layout reads from the query string.
 
 ## Slots in tests
 

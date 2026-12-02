@@ -244,10 +244,7 @@ class _Matcher:
         path_vars = {**path_vars, "rest": list(rem)}
         if not rem and route.default_layout is not None:
             return self.node(route, "default", path_vars, active), True
-        slots = {
-            name: self.match_branch(self.tree.nodes[slot_id], (), path_vars, name)[0]
-            for name, slot_id in route.slots.items()
-        }
+        slots, _ = self._match_slots(route, (), path_vars)
         return self.node(route, "page", path_vars, active, slots=slots), True
 
     def _match_slots(
@@ -258,6 +255,9 @@ class _Matcher:
         consumed = False
         for name, slot_id in route.slots.items():
             slot = self.tree.nodes[slot_id]
+            if slot.param is not None and not _param_active(self.query, slot.param):
+                slots[name] = self._unmatched_slot(slot, path_vars, name)
+                continue
             if not self.tree.slot_has_route_branches(slot_id):
                 # Passive slot: scoped to the parent's path variables only.
                 slots[name] = self.match_branch(slot, (), path_vars, name)[0]
@@ -274,6 +274,18 @@ class _Matcher:
         """A parallel slot that does not match the URL shows `default.py`, or renders empty."""
         mode: RenderMode = "default" if slot.default_layout is not None else "empty"
         return self.node(slot, mode, path_vars, name)
+
+
+def _param_active(query: QueryParams, param: str) -> bool:
+    """True when query parameter `param` is present and non-blank (matches RouteOverlay)."""
+    raw = query.get(param)
+    if raw is None:
+        return False
+    if isinstance(raw, list):
+        return any(isinstance(item, str) and item.strip() != "" for item in raw)
+    if isinstance(raw, str):
+        return raw.strip() != ""
+    return bool(raw)
 
 
 def _static_specificity(node: RouteNode) -> tuple[int, int, int]:

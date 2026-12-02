@@ -100,9 +100,9 @@ To test routing rules on their own, describe the tree as a dict. No files or lay
 tester = RouteTester.from_spec({
     "/": {"accepts_children": True, "default_child": "tickets"},
     "tickets": {
-        "[ticket_id]": {
-            "(detail)": {"(summary)": {}},
-            "(activity)": {"inputs": ["filter"], "(comments)": {}},
+        "_ticket_id_": {
+            "detail_": {"summary_": {}},
+            "activity_": {"inputs": ["filter"], "comments_": {}},
         }
     },
 })
@@ -114,7 +114,7 @@ tester.assert_routes(
 )
 ```
 
-Each key is a folder name (`"tickets"`, `"[ticket_id]"`, `"(detail)"`, `"[__rest]"`). Each value is a dict of child folders plus these optional settings:
+Each key is a folder name (`"tickets"`, `"_ticket_id_"`, `"detail_"`, `"_rest_"`). Slot keys are `name_`, path parameters are `_name_`, and the catch-all is `_rest_`. Each value is a dict of child folders plus these optional settings:
 
 | Key | Meaning |
 | --- | --- |
